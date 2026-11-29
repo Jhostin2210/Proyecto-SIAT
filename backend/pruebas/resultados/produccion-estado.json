@@ -1,0 +1,17 @@
+{
+  "url": "https://proyecto-siat.onrender.com",
+  "endpoint": "/api/estado",
+  "pedidos": 5,
+  "latencias_ms": [
+    46413.2,
+    188.7,
+    176.7,
+    191.2,
+    184.8
+  ],
+  "media_ms": 9430.9,
+  "minimo_ms": 176.7,
+  "maximo_ms": 46413.2,
+  "fecha": "2026-11-28T20:26:50",
+  "nota": "Medido desde la máquina local del equipo, sin carga."
+}

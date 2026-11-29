@@ -1,0 +1,214 @@
+{
+  "fecha": "2026-11-28T20:25:58",
+  "entorno": {
+    "api": "http://127.0.0.1:8765",
+    "workers": 1,
+    "base": "datos de práctica (135 estudiantes ficticios)",
+    "maquina": "local; no es el plan gratuito de Render",
+    "python": "3.12.7"
+  },
+  "criterio": "RNF-02 y paquete 1.4.2.2: p95 menor de 3000 ms en todos los endpoints y sin errores",
+  "pausa_media_s": 0.0,
+  "escenarios": [
+    {
+      "usuarios": 10,
+      "duracion_s": 30.0,
+      "pedidos": 8321,
+      "errores": 0,
+      "pedidos_por_segundo": 276.92,
+      "por_endpoint": {
+        "GET /api/alertas": {
+          "pedidos": 548,
+          "errores": 0,
+          "media_ms": 73.0,
+          "p50_ms": 64.9,
+          "p95_ms": 149.1,
+          "p99_ms": 186.7,
+          "max_ms": 289.5,
+          "pedidos_por_segundo": 18.24
+        },
+        "GET /api/alertas/resumen": {
+          "pedidos": 1396,
+          "errores": 0,
+          "media_ms": 103.8,
+          "p50_ms": 95.7,
+          "p95_ms": 195.9,
+          "p99_ms": 263.5,
+          "max_ms": 379.1,
+          "pedidos_por_segundo": 46.46
+        },
+        "GET /api/aulas": {
+          "pedidos": 1396,
+          "errores": 0,
+          "media_ms": 78.1,
+          "p50_ms": 63.8,
+          "p95_ms": 168.3,
+          "p99_ms": 258.6,
+          "max_ms": 406.7,
+          "pedidos_por_segundo": 46.46
+        },
+        "GET /api/estado/detalle": {
+          "pedidos": 1396,
+          "errores": 0,
+          "media_ms": 74.8,
+          "p50_ms": 63.5,
+          "p95_ms": 165.3,
+          "p99_ms": 253.8,
+          "max_ms": 389.1,
+          "pedidos_por_segundo": 46.46
+        },
+        "GET /api/estudiantes": {
+          "pedidos": 1396,
+          "errores": 0,
+          "media_ms": 80.9,
+          "p50_ms": 67.3,
+          "p95_ms": 162.6,
+          "p99_ms": 250.5,
+          "max_ms": 406.8,
+          "pedidos_por_segundo": 46.46
+        },
+        "GET /api/estudiantes/{codigo}": {
+          "pedidos": 512,
+          "errores": 0,
+          "media_ms": 72.1,
+          "p50_ms": 65.7,
+          "p95_ms": 141.7,
+          "p99_ms": 182.7,
+          "max_ms": 536.5,
+          "pedidos_por_segundo": 17.04
+        },
+        "GET /api/estudiantes/{codigo}/reporte.pdf": {
+          "pedidos": 281,
+          "errores": 0,
+          "media_ms": 62.0,
+          "p50_ms": 54.7,
+          "p95_ms": 125.6,
+          "p99_ms": 176.6,
+          "max_ms": 220.0,
+          "pedidos_por_segundo": 9.35
+        },
+        "GET /api/evolucion": {
+          "pedidos": 1396,
+          "errores": 0,
+          "media_ms": 82.4,
+          "p50_ms": 67.6,
+          "p95_ms": 175.8,
+          "p99_ms": 241.5,
+          "max_ms": 431.7,
+          "pedidos_por_segundo": 46.46
+        },
+        "INICIO completo (5 pedidos en paralelo)": {
+          "pedidos": 1396,
+          "errores": 0,
+          "media_ms": 147.5,
+          "p50_ms": 135.8,
+          "p95_ms": 258.0,
+          "p99_ms": 332.4,
+          "max_ms": 435.1,
+          "pedidos_por_segundo": 46.46
+        }
+      },
+      "cumple_3s": true
+    },
+    {
+      "usuarios": 50,
+      "duracion_s": 30.3,
+      "pedidos": 5160,
+      "errores": 0,
+      "pedidos_por_segundo": 170.2,
+      "por_endpoint": {
+        "GET /api/alertas": {
+          "pedidos": 305,
+          "errores": 0,
+          "media_ms": 508.3,
+          "p50_ms": 351.4,
+          "p95_ms": 1557.5,
+          "p99_ms": 4301.4,
+          "max_ms": 5604.2,
+          "pedidos_por_segundo": 10.06
+        },
+        "GET /api/alertas/resumen": {
+          "pedidos": 879,
+          "errores": 0,
+          "media_ms": 670.8,
+          "p50_ms": 423.6,
+          "p95_ms": 2211.7,
+          "p99_ms": 4117.9,
+          "max_ms": 5816.0,
+          "pedidos_por_segundo": 28.99
+        },
+        "GET /api/aulas": {
+          "pedidos": 879,
+          "errores": 0,
+          "media_ms": 690.3,
+          "p50_ms": 411.1,
+          "p95_ms": 2358.4,
+          "p99_ms": 4525.2,
+          "max_ms": 5371.2,
+          "pedidos_por_segundo": 28.99
+        },
+        "GET /api/estado/detalle": {
+          "pedidos": 879,
+          "errores": 0,
+          "media_ms": 594.8,
+          "p50_ms": 335.3,
+          "p95_ms": 2059.6,
+          "p99_ms": 4525.2,
+          "max_ms": 5661.4,
+          "pedidos_por_segundo": 28.99
+        },
+        "GET /api/estudiantes": {
+          "pedidos": 879,
+          "errores": 0,
+          "media_ms": 652.3,
+          "p50_ms": 417.6,
+          "p95_ms": 2017.3,
+          "p99_ms": 3303.9,
+          "max_ms": 6512.5,
+          "pedidos_por_segundo": 28.99
+        },
+        "GET /api/estudiantes/{codigo}": {
+          "pedidos": 292,
+          "errores": 0,
+          "media_ms": 533.4,
+          "p50_ms": 327.6,
+          "p95_ms": 1750.0,
+          "p99_ms": 4728.4,
+          "max_ms": 5389.8,
+          "pedidos_por_segundo": 9.63
+        },
+        "GET /api/estudiantes/{codigo}/reporte.pdf": {
+          "pedidos": 168,
+          "errores": 0,
+          "media_ms": 557.6,
+          "p50_ms": 412.4,
+          "p95_ms": 1677.0,
+          "p99_ms": 2370.2,
+          "max_ms": 4048.3,
+          "pedidos_por_segundo": 5.54
+        },
+        "GET /api/evolucion": {
+          "pedidos": 879,
+          "errores": 0,
+          "media_ms": 650.9,
+          "p50_ms": 460.5,
+          "p95_ms": 1939.8,
+          "p99_ms": 3740.1,
+          "max_ms": 6365.5,
+          "pedidos_por_segundo": 28.99
+        },
+        "INICIO completo (5 pedidos en paralelo)": {
+          "pedidos": 879,
+          "errores": 0,
+          "media_ms": 1257.5,
+          "p50_ms": 920.2,
+          "p95_ms": 3472.8,
+          "p99_ms": 5397.5,
+          "max_ms": 6607.5,
+          "pedidos_por_segundo": 28.99
+        }
+      },
+      "cumple_3s": false
+    }
+  ]
+}

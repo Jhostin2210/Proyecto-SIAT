@@ -24,7 +24,7 @@ El sistema carga la base de notas del colegio, valida los datos cada noche y cal
 
 `GET /api/estado/detalle` (con sesión) informa en todo momento qué datos se muestran y de dónde sale el nivel de riesgo. `GET /api/estado` es público y reducido: no trae datos de estudiantes.
 
-Más detalle en [docs/arquitectura.md](docs/arquitectura.md), [docs/datos-y-variables.md](docs/datos-y-variables.md), [docs/modelo-y-validacion.md](docs/modelo-y-validacion.md), [docs/modelo-entidad-relacion.md](docs/modelo-entidad-relacion.md), [docs/seguridad-y-roles.md](docs/seguridad-y-roles.md), [docs/alertas-y-seguimiento.md](docs/alertas-y-seguimiento.md) y [docs/pruebas-sprint-2.md](docs/pruebas-sprint-2.md).
+Más detalle en [docs/arquitectura.md](docs/arquitectura.md), [docs/datos-y-variables.md](docs/datos-y-variables.md), [docs/modelo-y-validacion.md](docs/modelo-y-validacion.md), [docs/modelo-entidad-relacion.md](docs/modelo-entidad-relacion.md), [docs/seguridad-y-roles.md](docs/seguridad-y-roles.md), [docs/alertas-y-seguimiento.md](docs/alertas-y-seguimiento.md) y [docs/pruebas-sprint-2.md](docs/pruebas-sprint-2.md) y [docs/pruebas-integracion-y-rendimiento.md](docs/pruebas-integracion-y-rendimiento.md).
 
 ## El modelo, en corto
 
@@ -57,7 +57,8 @@ El riesgo general de un estudiante junta sus cursos: basta un curso en riesgo al
 | `backend/etl/modelo_datos.py` | Definición de las tablas. |
 | `backend/etl/alertas.py` | Generación de alertas de riesgo alto y avisos por correo a los tutores. |
 | `backend/etl/seguridad.py`, `cuentas.py`, `crear_usuario.py` | Contraseñas, tokens y límite de intentos; cuentas de demostración; creación de cuentas reales. |
-| `backend/tests/` | Pruebas de la API (pytest). |
+| `backend/tests/` | Pruebas de la API y de integración (pytest). |
+| `backend/pruebas/` | Prueba de rendimiento, pruebas de navegador y sus resultados en JSON. |
 | `backend/etl/leer_consolidado.py`, `cargar_notas.py` | Lectura de la base consolidada, asignación de códigos y carga. |
 | `backend/etl/validar_datos.py` | Reglas de calidad de los datos. |
 | `backend/etl/variables.py`, `perfil.py` | Entradas del modelo: nota por curso y perfil del estudiante. |
@@ -101,10 +102,12 @@ Variables de la API (ver [docs/seguridad-y-roles.md](docs/seguridad-y-roles.md))
 
 ```powershell
 pip install -r requirements-dev.txt
-pytest -q
+pytest -q                          # 73 pruebas: unitarias y de integración
+pytest -q -m "not integracion"     # solo las rápidas
+python pruebas/rendimiento.py      # prueba de carga con 1, 10, 25 y 50 usuarios (levanta su propia API de práctica)
 ```
 
-Usan una base de práctica temporal; nunca tocan `backend/data/privado/`.
+Usan una base de práctica temporal; nunca tocan `backend/data/privado/`. Las pruebas de navegador (Chrome, Edge y Firefox) y la carga de la página están en `backend/pruebas/navegador/`; resultados y pasos en [docs/pruebas-integracion-y-rendimiento.md](docs/pruebas-integracion-y-rendimiento.md). En cada push y pull request, GitHub corre `pytest` y `npm run build` (`.github/workflows/pruebas.yml`).
 
 **Página** (Node.js 20 o superior):
 

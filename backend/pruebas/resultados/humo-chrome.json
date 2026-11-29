@@ -1,0 +1,93 @@
+{
+  "navegador": "chrome",
+  "version": "Chrome/158.0.8127.38",
+  "fecha": "2026-11-29T01:31:59.443Z",
+  "vistas": {
+    "escritorio": {
+      "ancho": 1280,
+      "pasos": [
+        {
+          "paso": "Ingreso",
+          "resultado": "OK"
+        },
+        {
+          "paso": "Inicio",
+          "resultado": "OK"
+        },
+        {
+          "paso": "Aulas",
+          "resultado": "OK"
+        },
+        {
+          "paso": "Estudiantes",
+          "resultado": "OK"
+        },
+        {
+          "paso": "Ficha",
+          "resultado": "OK"
+        },
+        {
+          "paso": "Descarga del PDF",
+          "resultado": "OK",
+          "observacion": "PDF válido (3545 bytes)"
+        },
+        {
+          "paso": "Alertas y seguimiento",
+          "resultado": "OK"
+        },
+        {
+          "paso": "Modo oscuro",
+          "resultado": "OK"
+        },
+        {
+          "paso": "Cerrar sesión",
+          "resultado": "OK"
+        }
+      ],
+      "errores_de_consola": []
+    },
+    "movil": {
+      "ancho": 390,
+      "pasos": [
+        {
+          "paso": "Ingreso",
+          "resultado": "OK"
+        },
+        {
+          "paso": "Inicio",
+          "resultado": "OK"
+        },
+        {
+          "paso": "Aulas",
+          "resultado": "OK"
+        },
+        {
+          "paso": "Estudiantes",
+          "resultado": "OK"
+        },
+        {
+          "paso": "Ficha",
+          "resultado": "OK"
+        },
+        {
+          "paso": "Descarga del PDF",
+          "resultado": "OK",
+          "observacion": "PDF válido (3545 bytes)"
+        },
+        {
+          "paso": "Alertas y seguimiento",
+          "resultado": "OK"
+        },
+        {
+          "paso": "Modo oscuro",
+          "resultado": "OK"
+        },
+        {
+          "paso": "Cerrar sesión",
+          "resultado": "OK"
+        }
+      ],
+      "errores_de_consola": []
+    }
+  }
+}

@@ -637,7 +637,10 @@ def _evolucion_visible(lista: list, u: dict) -> list:
 
 @app.get("/api/evolucion", summary="Niveles de riesgo y promedio por mes, en total y por aula, con el mes anterior")
 def evolucion(periodo: Optional[str] = None, u: dict = Depends(exigir(*TODOS))):
-    lista = _evolucion_visible(resumen_por_periodo(engine), u)
+    r = _resultados()
+    if "evolucion" not in r:  # se calcula una vez por cada versión de los datos (cuesta cerca de 1 s); se descarta con r
+        r["evolucion"] = resumen_por_periodo(engine)
+    lista = _evolucion_visible(r["evolucion"], u)
     if periodo:
         lista = [p for p in lista if p["periodo"] == periodo or p["periodo"] == next((x.get("anterior") for x in lista if x["periodo"] == periodo), None)]
     return lista

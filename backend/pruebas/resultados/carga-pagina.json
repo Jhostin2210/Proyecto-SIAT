@@ -1,0 +1,137 @@
+{
+  "fecha": "2026-11-29T01:29:06.962Z",
+  "pagina": "http://localhost:4180/",
+  "navegador": "Chrome (headless)",
+  "criterio": "Inicio muestra datos en menos de 3000 ms (p95)",
+  "repeticiones": 10,
+  "resultados": [
+    {
+      "dispositivo": "escritorio",
+      "ancho": 1280,
+      "red": "sin limitar (red local)",
+      "inicio_muestra_datos": {
+        "n": 10,
+        "minimo_ms": 211,
+        "media_ms": 431,
+        "p95_ms": 2155,
+        "maximo_ms": 2155
+      },
+      "hasta_red_quieta": {
+        "n": 9,
+        "minimo_ms": 997,
+        "media_ms": 1002,
+        "p95_ms": 1009,
+        "maximo_ms": 1009
+      },
+      "cumple_3s": true,
+      "muestras_ms": [
+        2155,
+        268,
+        243,
+        239,
+        239,
+        232,
+        211,
+        244,
+        231,
+        244
+      ]
+    },
+    {
+      "dispositivo": "escritorio",
+      "ancho": 1280,
+      "red": "conexión limitada (4 Mbit/s, 60 ms)",
+      "inicio_muestra_datos": {
+        "n": 10,
+        "minimo_ms": 1085,
+        "media_ms": 1103,
+        "p95_ms": 1117,
+        "maximo_ms": 1117
+      },
+      "hasta_red_quieta": {
+        "n": 10,
+        "minimo_ms": 1911,
+        "media_ms": 1928,
+        "p95_ms": 1956,
+        "maximo_ms": 1956
+      },
+      "cumple_3s": true,
+      "muestras_ms": [
+        1100,
+        1087,
+        1091,
+        1113,
+        1111,
+        1085,
+        1109,
+        1117,
+        1112,
+        1108
+      ]
+    },
+    {
+      "dispositivo": "móvil",
+      "ancho": 390,
+      "red": "sin limitar (red local)",
+      "inicio_muestra_datos": {
+        "n": 10,
+        "minimo_ms": 225,
+        "media_ms": 291,
+        "p95_ms": 422,
+        "maximo_ms": 422
+      },
+      "hasta_red_quieta": {
+        "n": 10,
+        "minimo_ms": 915,
+        "media_ms": 988,
+        "p95_ms": 1003,
+        "maximo_ms": 1003
+      },
+      "cumple_3s": true,
+      "muestras_ms": [
+        225,
+        249,
+        314,
+        422,
+        290,
+        279,
+        277,
+        281,
+        308,
+        267
+      ]
+    },
+    {
+      "dispositivo": "móvil",
+      "ancho": 390,
+      "red": "conexión limitada (4 Mbit/s, 60 ms)",
+      "inicio_muestra_datos": {
+        "n": 10,
+        "minimo_ms": 1087,
+        "media_ms": 1099,
+        "p95_ms": 1126,
+        "maximo_ms": 1126
+      },
+      "hasta_red_quieta": {
+        "n": 10,
+        "minimo_ms": 1915,
+        "media_ms": 1928,
+        "p95_ms": 1942,
+        "maximo_ms": 1942
+      },
+      "cumple_3s": true,
+      "muestras_ms": [
+        1106,
+        1094,
+        1098,
+        1106,
+        1126,
+        1103,
+        1089,
+        1087,
+        1097,
+        1088
+      ]
+    }
+  ]
+}
