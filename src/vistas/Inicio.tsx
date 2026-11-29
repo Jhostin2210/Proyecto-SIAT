@@ -73,7 +73,7 @@ export default function Inicio({ estado }: { estado: Estado | null }) {
 
       <EvolucionPorMes />
 
-      <div className="mt-5 grid gap-5 lg:grid-cols-5">
+      <div className="mt-5 grid grid-cols-1 gap-5 lg:grid-cols-5">
         <Tarjeta className={verFichas ? "lg:col-span-3" : "lg:col-span-5"}>
           <TituloTarjeta titulo="Riesgo por aula" detalle="Proporción de estudiantes en cada nivel" />
           <ul className="px-3 pb-3 pt-3">

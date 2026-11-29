@@ -1,0 +1,50 @@
+# Pruebas automáticas (paquete 1.6.1 de la EDT): en cada push y pull request a cualquier rama corren las pruebas
+# de la API (pytest, incluidas las de integración) y la construcción de la página.
+# No usa secretos: las pruebas crean su propia base temporal con datos de práctica (ficticios).
+name: Pruebas
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pruebas-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  pytest:
+    name: API (pytest)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: |
+            backend/requirements.txt
+            backend/requirements-dev.txt
+      - name: Instalar dependencias
+        run: pip install -r requirements.txt -r requirements-dev.txt
+      - name: Correr las pruebas (unitarias e integración)
+        run: pytest -q
+
+  pagina:
+    name: Página (npm ci y build)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+      - name: Instalar dependencias
+        run: npm ci
+      - name: Construir la página
+        run: npm run build
