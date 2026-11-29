@@ -24,7 +24,7 @@ El sistema carga la base de notas del colegio, valida los datos cada noche y cal
 
 `GET /api/estado/detalle` (con sesión) informa en todo momento qué datos se muestran y de dónde sale el nivel de riesgo. `GET /api/estado` es público y reducido: no trae datos de estudiantes.
 
-Más detalle en [docs/arquitectura.md](docs/arquitectura.md), [docs/datos-y-variables.md](docs/datos-y-variables.md), [docs/modelo-y-validacion.md](docs/modelo-y-validacion.md), [docs/modelo-entidad-relacion.md](docs/modelo-entidad-relacion.md), [docs/seguridad-y-roles.md](docs/seguridad-y-roles.md), [docs/alertas-y-seguimiento.md](docs/alertas-y-seguimiento.md) y [docs/pruebas-sprint-2.md](docs/pruebas-sprint-2.md) y [docs/pruebas-integracion-y-rendimiento.md](docs/pruebas-integracion-y-rendimiento.md).
+Más detalle en [docs/arquitectura.md](docs/arquitectura.md), [docs/datos-y-variables.md](docs/datos-y-variables.md), [docs/modelo-y-validacion.md](docs/modelo-y-validacion.md), [docs/modelo-entidad-relacion.md](docs/modelo-entidad-relacion.md), [docs/seguridad-y-roles.md](docs/seguridad-y-roles.md), [docs/alertas-y-seguimiento.md](docs/alertas-y-seguimiento.md), [docs/pruebas-sprint-2.md](docs/pruebas-sprint-2.md) y [docs/pruebas-integracion-y-rendimiento.md](docs/pruebas-integracion-y-rendimiento.md). Los manuales están en la sección «Manuales».
 
 ## El modelo, en corto
 
@@ -72,7 +72,8 @@ El riesgo general de un estudiante junta sus cursos: basta un curso en riesgo al
 | `backend/etl/generar_datos_practica.py`, `backend/data/notas_practica.csv` | Datos de práctica de la demostración. |
 | `backend/database/schema.sql` | El mismo esquema en SQL de PostgreSQL. |
 | `.github/workflows/` | Validación nocturna de los datos y clasificación semanal del riesgo. |
-| `docs/` | Arquitectura, datos y variables, modelo y pruebas. |
+| `docs/` | Arquitectura, datos y variables, modelo, pruebas y manuales (con sus versiones en Word en `docs/entregables/`). |
+| `scripts/` | `generar-manuales.mjs`: genera los manuales en Word. |
 | `frontend/` | Borrador anterior en Next.js; no está en uso. |
 
 ## Ejecutarlo en tu equipo
@@ -169,6 +170,19 @@ Todos piden sesión (cabecera `Authorization: Bearer <token>`) salvo los dos pri
 | `POST /api/alertas/{id}/seguimientos`, `POST /api/alertas/{id}/cerrar` | Registrar un seguimiento; cerrar con motivo |
 | `POST /api/alertas/generar` | Fuerza la generación de alertas (idempotente) |
 | `GET /api/avisos-correo` | Bandeja de avisos por correo a los tutores |
+
+## Manuales
+
+Paquetes 1.5.2, 1.5.3 y 1.5.4 de la EDT (versión 1.0, 28/11/2026). Son borradores pendientes de revisión: el manual técnico, por el encargado de TI del colegio; el manual de usuario, con docentes (pruebas de uso); el plan de capacitación, por el colegio.
+
+| Documento | Para quién | Archivo |
+|---|---|---|
+| Manual técnico | Encargado de TI: instalación, variables, despliegue, base de datos, copias, operación, modelo y solución de problemas | [docs/manual-tecnico.md](docs/manual-tecnico.md) |
+| Manual de usuario | Docentes, coordinación, psicología, dirección y TI, con capturas (en `docs/manual-usuario/`) | [docs/manual-usuario.md](docs/manual-usuario.md) |
+| Plan de capacitación | Sesión de 2 horas para tutores y coordinadores (prevista el 14/04/2027) | [docs/plan-de-capacitacion.md](docs/plan-de-capacitacion.md) |
+| Guía rápida | Una página para imprimir | [docs/guia-rapida.md](docs/guia-rapida.md) |
+
+Las versiones en Word, para entregar al colegio, están en `docs/entregables/`. Se generan con `node scripts/generar-manuales.mjs` (necesita la librería `docx`: `npm i --no-save docx`, o la variable `SIAT_DOCX_DIR`). Las capturas se tomaron con la base de práctica y las cuentas de demostración.
 
 ## Cuidado con los datos
 
