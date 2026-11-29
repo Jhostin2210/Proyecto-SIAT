@@ -93,7 +93,12 @@ Variables de la API (ver [docs/seguridad-y-roles.md](docs/seguridad-y-roles.md))
 | Variable | Para qué |
 |---|---|
 | `SECRET_KEY` | Firma los tokens de sesión. Si falta, se genera una al arrancar y las sesiones se pierden al reiniciar. En Render hay que crearla |
+| `DATABASE_URL` | URL de PostgreSQL (la que da Render, `postgres://...` o `postgresql://...`). Si existe y `USE_SQLITE_FALLBACK` no es `true`, la API la usa en lugar de las variables `DB_*`: se normaliza a `postgresql+psycopg2://`, con pool pequeño y `sslmode=require` si el host es externo (`*.render.com`); las URL internas de Render no lo necesitan. Nunca se imprime con la contraseña |
+| `USE_SQLITE_FALLBACK` | `true` (por defecto) usa SQLite (`SQLITE_PATH`); `false` usa PostgreSQL (`DATABASE_URL` o `DB_*`) |
+| `CARGAR_DATOS_PRACTICA` | `false` impide cargar datos de práctica en una base vacía (obligatorio en la versión del colegio) |
 | `CORS_ORIGINS` | Orígenes permitidos, separados por comas. Por defecto: `https://proyecto-siat.vercel.app,http://localhost:5173,http://localhost:4173` |
+
+**Versión del colegio (datos reales en PostgreSQL de Render):** la migración `python -m etl.migrar_a_postgres` y los pasos de publicación están en [docs/version-colegio.md](docs/version-colegio.md). Con una base real no hay cuentas de demostración.
 
 **Cuentas de demostración** (solo con datos de práctica; contraseñas públicas): `docente@demo.sia-t`, `coordinacion@demo.sia-t`, `psicologia@demo.sia-t`, `direccion@demo.sia-t` y `administrador@demo.sia-t`, con contraseña `demo-<rol>-2026` (por ejemplo `demo-docente-2026`). La pantalla de ingreso las ofrece como botones. Las cuentas reales se crean con `python -m etl.crear_usuario`.
 
