@@ -125,6 +125,10 @@ def calcular_riesgo(engine, motivo: str = "carga de datos") -> dict:
     niveles = {n: sum(1 for i in por_estudiante.values() if i["nivel"] == n) for n in (BAJO, MEDIO, ALTO)}
     with engine.begin() as cx:
         cx.execute(insert(clasificaciones).values(fecha=momento, motivo=motivo[:30], version=(origen["version"] or "")[:60], estudiantes=len(por_estudiante), bajo=niveles[BAJO], medio=niveles[MEDIO], alto=niveles[ALTO]))
+    # Alertas de riesgo alto (paquete 1.4.1): se derivan de este mismo resultado; si fallan, la clasificación ya quedó guardada.
+    from etl.alertas import generar_alertas_sin_romper
+
+    generar_alertas_sin_romper(engine, por_estudiante=por_estudiante)
     return {"origen": origen["origen"], "version": origen["version"], "estudiantes": len(por_estudiante), "niveles": niveles, "fecha": momento, "motivo": motivo}
 
 

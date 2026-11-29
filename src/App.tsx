@@ -1,10 +1,11 @@
 // SIA-T: estructura de la página (ingreso, menú según el rol, rótulo de datos y vistas).
 import { useEffect, useState } from "react";
-import { BrainCircuit, ClipboardPen, Database, LayoutDashboard, LogOut, Menu, School, Users, X } from "lucide-react";
+import { BellRing, BrainCircuit, ClipboardPen, Database, LayoutDashboard, LogOut, Menu, School, Users, X } from "lucide-react";
 import { api, borrarToken, EVENTO_SESION_VENCIDA, leerToken, type Estado, type Usuario } from "./api";
 import { ContextoSesion, puede, ROL_TEXTO, useSesion, type Permiso } from "./sesion";
 import { AccesoDenegado, BotonTema, Cargando, ir, Logo, useDatos } from "./ui";
 import Inicio from "./vistas/Inicio";
+import Alertas from "./vistas/Alertas";
 import Aulas from "./vistas/Aulas";
 import Estudiantes from "./vistas/Estudiantes";
 import Ficha from "./vistas/Ficha";
@@ -29,6 +30,7 @@ const MENU: { clave: string; texto: string; icono: typeof School; permiso?: Perm
   { clave: "inicio", texto: "Inicio", icono: LayoutDashboard },
   { clave: "aulas", texto: "Aulas", icono: School },
   { clave: "estudiantes", texto: "Estudiantes", icono: Users, permiso: "fichas" },
+  { clave: "alertas", texto: "Alertas", icono: BellRing },
   { clave: "evaluar", texto: "Evaluar estudiante", icono: ClipboardPen, permiso: "evaluar" },
   { clave: "modelo", texto: "Modelo", icono: BrainCircuit },
   { clave: "datos", texto: "Datos", icono: Database, permiso: "verDatos" },
@@ -54,6 +56,7 @@ function Panel() {
     if (permiso && !puede(usuario.rol, permiso)) return <AccesoDenegado />;
     if (seccion === "aulas") return ruta[1] && !puede(usuario.rol, "fichas") ? <AccesoDenegado mensaje="Su rol ve el resumen de las aulas, pero no la lista de estudiantes." /> : <Aulas grado={ruta[1]} />;
     if (seccion === "estudiantes") return ruta[1] ? <Ficha codigo={ruta[1]} /> : <Estudiantes />;
+    if (seccion === "alertas") return <Alertas ruta={ruta[1]} />;
     if (seccion === "evaluar") return <Evaluar />;
     if (seccion === "modelo") return <Modelo />;
     if (seccion === "datos") return <Datos />;

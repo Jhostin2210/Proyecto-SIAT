@@ -20,11 +20,11 @@ El sistema carga la base de notas del colegio, valida los datos cada noche y cal
 | Comunicado al apoderado | El sistema lo redacta y abre WhatsApp; el tutor lo revisa y lo envía. Solo en riesgo alto |
 | Datos de la demostración pública | **De práctica**: 135 estudiantes ficticios con la misma estructura que la base real. Los datos reales no se publican sin el consentimiento de los apoderados |
 | Usuarios y roles | Construidos (paquete 1.4.3): ingreso con correo y contraseña, cinco roles y acceso por aula para los docentes; ver [docs/seguridad-y-roles.md](docs/seguridad-y-roles.md). Faltan crear las cuentas reales con el colegio |
-| Alertas por correo, registro de seguimiento | Pendientes (Sprint 4) |
+| Alertas y seguimiento | Construidos (paquete 1.4.1): alerta por cada estudiante en riesgo alto, seguimientos, cierre con motivo y aviso por correo al tutor (hoy solo en modo prueba; el envío real espera la aprobación de la Dirección). Ver [docs/alertas-y-seguimiento.md](docs/alertas-y-seguimiento.md) |
 
 `GET /api/estado/detalle` (con sesión) informa en todo momento qué datos se muestran y de dónde sale el nivel de riesgo. `GET /api/estado` es público y reducido: no trae datos de estudiantes.
 
-Más detalle en [docs/arquitectura.md](docs/arquitectura.md), [docs/datos-y-variables.md](docs/datos-y-variables.md), [docs/modelo-y-validacion.md](docs/modelo-y-validacion.md), [docs/modelo-entidad-relacion.md](docs/modelo-entidad-relacion.md), [docs/seguridad-y-roles.md](docs/seguridad-y-roles.md) y [docs/pruebas-sprint-2.md](docs/pruebas-sprint-2.md).
+Más detalle en [docs/arquitectura.md](docs/arquitectura.md), [docs/datos-y-variables.md](docs/datos-y-variables.md), [docs/modelo-y-validacion.md](docs/modelo-y-validacion.md), [docs/modelo-entidad-relacion.md](docs/modelo-entidad-relacion.md), [docs/seguridad-y-roles.md](docs/seguridad-y-roles.md), [docs/alertas-y-seguimiento.md](docs/alertas-y-seguimiento.md) y [docs/pruebas-sprint-2.md](docs/pruebas-sprint-2.md).
 
 ## El modelo, en corto
 
@@ -55,6 +55,7 @@ El riesgo general de un estudiante junta sus cursos: basta un curso en riesgo al
 | `src/` | Página web (Vite + React + Tailwind). `App.tsx` es la estructura; cada pantalla está en `src/vistas/`. |
 | `backend/backend_api.py` | API (FastAPI). |
 | `backend/etl/modelo_datos.py` | Definición de las tablas. |
+| `backend/etl/alertas.py` | Generación de alertas de riesgo alto y avisos por correo a los tutores. |
 | `backend/etl/seguridad.py`, `cuentas.py`, `crear_usuario.py` | Contraseñas, tokens y límite de intentos; cuentas de demostración; creación de cuentas reales. |
 | `backend/tests/` | Pruebas de la API (pytest). |
 | `backend/etl/leer_consolidado.py`, `cargar_notas.py` | Lectura de la base consolidada, asignación de códigos y carga. |
@@ -156,6 +157,10 @@ Todos piden sesión (cabecera `Authorization: Bearer <token>`) salvo los dos pri
 | `GET /api/modelo` | Cómo se entrenó y probó el modelo, y su aplicación en el colegio |
 | `GET /api/cargas`, `GET /api/calidad`, `GET /api/calidad/historial`, `POST /api/calidad/ejecutar` | Bitácora de cargas, validación de los datos e historial de validaciones |
 | `GET /api/exportar-csv` | Exporta las notas por código |
+| `GET /api/alertas`, `GET /api/alertas/{id}`, `GET /api/alertas/resumen` | Lista, detalle con seguimientos y conteos por estado de las alertas (el docente, solo sus aulas) |
+| `POST /api/alertas/{id}/seguimientos`, `POST /api/alertas/{id}/cerrar` | Registrar un seguimiento; cerrar con motivo |
+| `POST /api/alertas/generar` | Fuerza la generación de alertas (idempotente) |
+| `GET /api/avisos-correo` | Bandeja de avisos por correo a los tutores |
 
 ## Cuidado con los datos
 

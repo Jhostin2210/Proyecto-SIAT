@@ -25,6 +25,11 @@ Son los cinco que define `ROLES` en `backend/etl/modelo_datos.py`.
 | Reevaluar aula (`POST /api/aulas/evaluar`) y exportar aula en CSV | sus aulas | sí | no | no | no |
 | Modelo (`GET /api/modelo`) | sí | sí | sí | sí | sí |
 | Cargas, calidad, historial de validaciones y clasificaciones | no | solo lectura | no | solo lectura | sí |
+| Lista y detalle de alertas (`GET /api/alertas`, `GET /api/alertas/{id}`) | solo sus aulas | todas | todas | todas | no |
+| Conteos de alertas por estado (`GET /api/alertas/resumen`) | solo sus aulas | sí | sí | sí | sí |
+| Registrar seguimientos (`POST /api/alertas/{id}/seguimientos`) y cerrar alertas con motivo (`POST /api/alertas/{id}/cerrar`) | sus aulas | sí | sí | no | no |
+| Generar alertas (`POST /api/alertas/generar`) | no | sí | no | no | sí |
+| Bandeja de avisos por correo (`GET /api/avisos-correo`) | no | sí | no | no | sí |
 | Ejecutar la validación (`POST /api/calidad/ejecutar`) y exportar las notas (`GET /api/exportar-csv`) | no | no | no | no | sí |
 
 Detalles que la matriz no dice:
@@ -34,6 +39,8 @@ Detalles que la matriz no dice:
 - **Reevaluar un aula** recalcula el riesgo de todos los estudiantes (es una operación de la base completa); al docente solo se le devuelven los resultados de sus aulas.
 - **Totales del docente en la evolución por mes:** se recalculan con sus aulas. El promedio total es el promedio de los promedios de sus aulas ponderado por estudiantes.
 - **Rutas públicas:** `GET /` y `GET /api/estado`, que es reducido (conexión, tipo de datos, si hay cuentas de demostración); no incluye datos de estudiantes. El estado completo (`GET /api/estado/detalle`) pide sesión, de cualquier rol.
+
+- **Alertas:** el docente que pide una alerta ajena o inexistente recibe 403; para seguimiento y cierre rige la misma regla de aula. Una alerta cerrada responde 409 a nuevos seguimientos y cierres. La ficha agrega el historial de alertas con las reglas de la ficha. Más en [alertas-y-seguimiento.md](alertas-y-seguimiento.md).
 
 El recorte por aula se aplica después de la caché global de resultados, igual que el filtro por `grado`.
 
@@ -52,6 +59,7 @@ El recorte por aula se aplica después de la caché global de resultados, igual 
 |---|---|---|
 | `SECRET_KEY` | Clave que firma los tokens. Use una cadena larga y aleatoria (por ejemplo `python -c "import secrets; print(secrets.token_urlsafe(48))"`) | Se genera una aleatoria al arrancar y se avisa en el log: **todas las sesiones se pierden en cada reinicio** |
 | `CORS_ORIGINS` | Orígenes que pueden llamar a la API, separados por comas | `https://proyecto-siat.vercel.app,http://localhost:5173,http://localhost:4173` |
+| `CORREO_MODO`, `SMTP_*`, `URL_PAGINA` | Avisos por correo a los tutores (ver [alertas-y-seguimiento.md](alertas-y-seguimiento.md)) | `prueba`: solo se guardan en la bandeja, no se envían |
 
 **En Render hay que crear `SECRET_KEY`** antes de publicar esta versión. Sin ella la API funciona, pero cada vez que Render reinicia o duerme el servicio (plan gratuito) todos los usuarios deben volver a ingresar. Si se cambia `SECRET_KEY`, también se cierran todas las sesiones.
 

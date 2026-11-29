@@ -13,7 +13,8 @@ import json
 import os
 import time
 from contextlib import asynccontextmanager
-from typing import Optional
+from datetime import date
+from typing import Literal, Optional
 
 import pandas as pd
 from fastapi import Depends, FastAPI, HTTPException, Request
@@ -21,13 +22,14 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, Response, StreamingResponse
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel, Field
-from sqlalchemy import func, select
+from sqlalchemy import func, insert, select
 
 from etl.cargar_notas import cargar_archivo
 from etl.cuentas import CUENTAS_DEMO, buscar_por_email, es_base_de_practica, es_cuenta_demo, grados_de, sembrar_cuentas_demo
 from etl.database import engine
 from etl.informe import ALTO, BAJO, MEDIO, nivel_de
-from etl.modelo_datos import NIVELES_RIESGO, calidad_datos, cargas, clasificaciones, crear_tablas, cursos, estudiantes, matriculas, notas, perfiles, periodos, predicciones, usuarios
+from etl.alertas import generar_alertas, generar_alertas_sin_romper, modo_correo
+from etl.modelo_datos import ESTADOS_ALERTA, NIVELES_RIESGO, alertas_riesgo, avisos_correo, calidad_datos, seguimientos, cargas, clasificaciones, crear_tablas, cursos, estudiantes, matriculas, notas, perfiles, periodos, predicciones, usuarios
 from etl.perfil import COLUMNAS, DESCRIPCION, leer_base_publica, para_el_modelo
 from etl.reporte_pdf import reporte_estudiante
 from etl.seguridad import clave_de_firma, crear_token, gastar_tiempo_de_verificacion, huella_de, leer_token, limite_de_ingresos, verificar_password
@@ -47,7 +49,10 @@ ORDEN_NIVEL = {ALTO: 0, MEDIO: 1, BAJO: 2}
 def preparar_base():
     """Prepara los datos y las cuentas. Las cuentas de demostración solo se crean si la base es de práctica."""
     _preparar_datos()
-    sembrar_cuentas_demo(engine)
+    creadas = sembrar_cuentas_demo(engine)
+    # Las alertas se generan siempre (idempotente). Si acaban de nacer las cuentas de demostración, sus avisos
+    # por correo aún no existían: se redactan ahora para que la bandeja de la demostración no quede vacía.
+    generar_alertas_sin_romper(engine, avisar_todas_las_nuevas=bool(creadas))
 
 
 def _preparar_datos():
@@ -121,6 +126,9 @@ EVALUAN = ("docente", "coordinacion", "psicologia")  # formulario «Evaluar estu
 GESTIONAN_AULA = ("docente", "coordinacion")  # reevaluar un aula y exportarla en CSV
 VEN_DATOS = ("coordinacion", "direccion", "administrador")  # cargas, calidad, historial, clasificaciones (solo lectura)
 ADMINISTRAN = ("administrador",)  # ejecutar la validación y exportar las notas
+SEGUIMIENTO = ("docente", "coordinacion", "psicologia")  # registran seguimientos y cierran alertas (el docente, solo las de sus aulas)
+VEN_AVISOS = ("administrador", "coordinacion")  # bandeja de avisos por correo
+GENERAN_ALERTAS = ("coordinacion", "administrador")
 SIN_ACCESO = "Su rol no tiene acceso a esta información."
 
 _bearer = HTTPBearer(auto_error=False)
@@ -370,7 +378,7 @@ def ficha_estudiante(codigo: str, u: dict = Depends(exigir(*VEN_FICHAS))):
         for clave, d in DESCRIPCION.items():
             valor = perfil[clave]
             datos_perfil.append({"clave": clave, "etiqueta": d["etiqueta"], "grupo": d["grupo"], "valor": valor, "texto": d["opciones"].get(valor, str(valor)) if "opciones" in d else str(valor)})
-    return {**est, "matriculas": anios, "informe": r["informes"][est["id"]], "historial": historial, "perfil": datos_perfil}
+    return {**est, "matriculas": anios, "informe": r["informes"][est["id"]], "historial": historial, "perfil": datos_perfil, "alertas": _alertas_de(u, estudiante_id=est["id"], con_seguimientos=True)}
 
 
 @app.get("/api/estudiantes/{codigo}/reporte.pdf", summary="Reporte del estudiante en PDF")
@@ -419,6 +427,170 @@ def exportar_aula(grado: Optional[str] = None, u: dict = Depends(exigir(*GESTION
     w.writerow(["codigo", "estudiante", "grado", "periodo", "promedio", "nivel_de_riesgo", "probabilidad", "cursos_en_riesgo_alto", "cursos_en_riesgo_medio", "resumen"])
     w.writerows([[e["codigo"], e["nombre"], e["grado"], e["periodo_nombre"], e["promedio"], e["nivel"], e["probabilidad"], e["cursos_alto"], e["cursos_medio"], e["resumen"]] for e in lista])
     return Response(content="﻿" + salida.getvalue(), media_type="text/csv; charset=utf-8", headers={"Content-Disposition": 'attachment; filename="riesgo_por_aula.csv"'})
+
+
+# ───────────────────────── Alertas y seguimiento (paquete 1.4.1) ─────────────────────────
+ORDEN_ESTADO = {"nueva": 0, "en_seguimiento": 1, "cerrada": 2}
+MENSAJE_ALERTA_AJENA = "Esta alerta no es de un aula que usted atiende."
+
+
+def _alertas_de(u: dict, estudiante_id: Optional[int] = None, estado: Optional[str] = None, grado: Optional[str] = None, alerta_id: Optional[int] = None, con_seguimientos: bool = False) -> list:
+    """Alertas que el usuario puede ver, ya serializadas. El docente solo recibe las de sus aulas."""
+    consulta = select(alertas_riesgo, estudiantes.c.codigo, periodos.c.nombre.label("periodo_nombre")).select_from(
+        alertas_riesgo.join(estudiantes, estudiantes.c.id == alertas_riesgo.c.estudiante_id).outerjoin(periodos, periodos.c.codigo == alertas_riesgo.c.periodo)
+    )
+    if estudiante_id is not None:
+        consulta = consulta.where(alertas_riesgo.c.estudiante_id == estudiante_id)
+    if alerta_id is not None:
+        consulta = consulta.where(alertas_riesgo.c.id == alerta_id)
+    if estado:
+        consulta = consulta.where(alertas_riesgo.c.estado == estado)
+    if grado:
+        consulta = consulta.where(alertas_riesgo.c.grado == grado)
+    if u["rol"] == "docente":
+        consulta = consulta.where(alertas_riesgo.c.grado.in_(u["grados"] or [""]))
+    with engine.connect() as cx:
+        filas = [dict(f) for f in cx.execute(consulta).mappings()]
+        ids = [f["id"] for f in filas]
+        por_alerta = {}
+        if ids:
+            q = (
+                select(seguimientos, usuarios.c.nombre.label("usuario"), usuarios.c.rol.label("usuario_rol"))
+                .select_from(seguimientos.outerjoin(usuarios, usuarios.c.id == seguimientos.c.usuario_id))
+                .where(seguimientos.c.alerta_id.in_(ids))
+                .order_by(seguimientos.c.fecha, seguimientos.c.id)
+            )
+            for sg in cx.execute(q).mappings():
+                por_alerta.setdefault(sg["alerta_id"], []).append(
+                    {"id": sg["id"], "fecha": sg["fecha"], "tipo": sg["tipo"], "detalle": sg["detalle"], "proxima_revision": sg["proxima_revision"], "usuario": sg["usuario"] or "Usuario eliminado", "usuario_rol": sg["usuario_rol"]}
+                )
+        quienes = [f["cerrada_por"] for f in filas if f["cerrada_por"]]
+        cerradores = {i: n for i, n in cx.execute(select(usuarios.c.id, usuarios.c.nombre).where(usuarios.c.id.in_(quienes or [0])))}
+    r = _resultados()
+    actuales = {e["id"]: e for e in r["estudiantes"]}
+    ahora_ = ahora()
+    salida = []
+    for f in filas:
+        sgs = por_alerta.get(f["id"], [])
+        actual = actuales.get(f["estudiante_id"])
+        abierta = f["estado"] != "cerrada"
+        fin = f["cerrada_en"] if (not abierta and f["cerrada_en"]) else ahora_
+        persona = r["personas"].get(f["estudiante_id"])
+        item = {
+            "id": f["id"],
+            "codigo": f["codigo"],
+            "nombre": _nombre(persona) if persona else None,
+            "grado": f["grado"],
+            "periodo": f["periodo"],
+            "periodo_nombre": f["periodo_nombre"] or f["periodo"],
+            "nivel": f["nivel"],
+            "motivo": f["motivo"],
+            "creada": f["creada"],
+            "estado": f["estado"],
+            "dias_abierta": max(0, (fin - f["creada"]).days),
+            # La alerta no se cierra sola: si el estudiante ya no está en riesgo alto, se avisa para que una persona la cierre.
+            "ya_no_en_riesgo_alto": bool(abierta and (not actual or actual["nivel"] != ALTO)),
+            "nivel_actual": actual["nivel"] if actual else None,
+            "n_seguimientos": len(sgs),
+            "ultimo_seguimiento": {"fecha": sgs[-1]["fecha"], "tipo": sgs[-1]["tipo"]} if sgs else None,
+            "proxima_revision": next((x["proxima_revision"] for x in reversed(sgs) if x["proxima_revision"]), None) if abierta else None,
+            "cerrada_en": f["cerrada_en"],
+            "cerrada_por": cerradores.get(f["cerrada_por"]),
+            "cierre_motivo": f["cierre_motivo"],
+        }
+        if con_seguimientos:
+            item["seguimientos"] = sgs
+        salida.append(item)
+    salida.sort(key=lambda a: (ORDEN_ESTADO[a["estado"]], -a["creada"].timestamp(), a["codigo"]))
+    return salida
+
+
+def _alerta_del_usuario(alerta_id: int, u: dict) -> dict:
+    """Alerta con sus seguimientos, o 404/403. Un docente recibe el mismo 403 si no existe o es de otra aula."""
+    lista = _alertas_de(u, alerta_id=alerta_id, con_seguimientos=True)
+    if not lista:
+        with engine.connect() as cx:
+            existe = cx.execute(select(alertas_riesgo.c.id).where(alertas_riesgo.c.id == alerta_id)).first()
+        if u["rol"] == "docente" or existe:
+            raise HTTPException(status_code=403, detail=MENSAJE_ALERTA_AJENA)
+        raise HTTPException(status_code=404, detail="No existe esa alerta.")
+    return lista[0]
+
+
+@app.get("/api/alertas/resumen", summary="Conteo de alertas por estado (sin datos de estudiantes; el docente, solo sus aulas)")
+def resumen_alertas(u: dict = Depends(exigir(*TODOS))):
+    consulta = select(alertas_riesgo.c.estado, func.count()).group_by(alertas_riesgo.c.estado)
+    if u["rol"] == "docente":
+        consulta = consulta.where(alertas_riesgo.c.grado.in_(u["grados"] or [""]))
+    with engine.connect() as cx:
+        conteo = {estado: n for estado, n in cx.execute(consulta)}
+    por_estado = {e: conteo.get(e, 0) for e in ESTADOS_ALERTA}
+    resumen = {**por_estado, "abiertas": por_estado["nueva"] + por_estado["en_seguimiento"], "total": sum(por_estado.values())}
+    if u["rol"] in VEN_FICHAS:
+        resumen["ya_no_en_riesgo_alto"] = sum(1 for a in _alertas_de(u) if a["ya_no_en_riesgo_alto"])
+    return resumen
+
+
+@app.get("/api/alertas", summary="Lista de alertas de riesgo alto (el docente, solo las de sus aulas)")
+def listar_alertas(estado: Optional[str] = None, grado: Optional[str] = None, u: dict = Depends(exigir(*VEN_FICHAS))):
+    if estado and estado not in ESTADOS_ALERTA:
+        raise HTTPException(status_code=422, detail=f"Estado no válido. Use uno de: {', '.join(ESTADOS_ALERTA)}.")
+    return _alertas_de(u, estado=estado, grado=grado)
+
+
+@app.post("/api/alertas/generar", summary="Genera las alertas que falten a partir del nivel de riesgo actual (idempotente)")
+def generar_alertas_ahora(_: dict = Depends(exigir(*GENERAN_ALERTAS))):
+    return generar_alertas(engine)
+
+
+@app.get("/api/alertas/{alerta_id}", summary="Detalle de una alerta con su línea de tiempo de seguimientos")
+def detalle_alerta(alerta_id: int, u: dict = Depends(exigir(*VEN_FICHAS))):
+    return _alerta_del_usuario(alerta_id, u)
+
+
+class EntradaSeguimiento(BaseModel):
+    tipo: Literal["entrevista_estudiante", "comunicacion_apoderado", "derivacion_psicologia", "reforzamiento", "reunion_coordinacion", "otro"]
+    detalle: str = Field(..., min_length=1, max_length=1000)
+    proxima_revision: Optional[date] = None
+
+
+class EntradaCierre(BaseModel):
+    motivo: str = Field(..., min_length=1, max_length=500)
+
+
+@app.post("/api/alertas/{alerta_id}/seguimientos", summary="Registra un seguimiento; una alerta nueva pasa a «en seguimiento»")
+def registrar_seguimiento(alerta_id: int, entrada: EntradaSeguimiento, u: dict = Depends(exigir(*SEGUIMIENTO))):
+    alerta = _alerta_del_usuario(alerta_id, u)
+    detalle = entrada.detalle.strip()
+    if not detalle:
+        raise HTTPException(status_code=422, detail="Escriba el detalle del seguimiento.")
+    if alerta["estado"] == "cerrada":
+        raise HTTPException(status_code=409, detail="La alerta ya está cerrada.")
+    with engine.begin() as cx:
+        cx.execute(insert(seguimientos).values(alerta_id=alerta_id, usuario_id=u["id"], fecha=ahora(), tipo=entrada.tipo, detalle=detalle, proxima_revision=entrada.proxima_revision))
+        if alerta["estado"] == "nueva":
+            cx.execute(alertas_riesgo.update().where(alertas_riesgo.c.id == alerta_id).values(estado="en_seguimiento"))
+    return _alerta_del_usuario(alerta_id, u)
+
+
+@app.post("/api/alertas/{alerta_id}/cerrar", summary="Cierra una alerta con un motivo (nunca se cierra sola)")
+def cerrar_alerta(alerta_id: int, entrada: EntradaCierre, u: dict = Depends(exigir(*SEGUIMIENTO))):
+    alerta = _alerta_del_usuario(alerta_id, u)
+    motivo = entrada.motivo.strip()
+    if len(motivo) < 3:
+        raise HTTPException(status_code=422, detail="Escriba el motivo del cierre.")
+    if alerta["estado"] == "cerrada":
+        raise HTTPException(status_code=409, detail="La alerta ya está cerrada.")
+    with engine.begin() as cx:
+        cx.execute(alertas_riesgo.update().where(alertas_riesgo.c.id == alerta_id).values(estado="cerrada", cerrada_por=u["id"], cerrada_en=ahora(), cierre_motivo=motivo))
+    return _alerta_del_usuario(alerta_id, u)
+
+
+@app.get("/api/avisos-correo", summary="Bandeja de los avisos por correo a los tutores (sin nombres de estudiantes)")
+def listar_avisos_correo(limite: int = 100, _: dict = Depends(exigir(*VEN_AVISOS))):
+    with engine.connect() as cx:
+        filas = [dict(f) for f in cx.execute(select(avisos_correo).order_by(avisos_correo.c.id.desc()).limit(max(1, min(limite, 500)))).mappings()]
+    return {"modo_actual": modo_correo(), "avisos": filas}
 
 
 # ───────────────────────── Modelo ─────────────────────────

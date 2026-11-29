@@ -82,7 +82,65 @@ export interface Informe {
   periodo_nombre: string;
 }
 
+export type EstadoAlerta = "nueva" | "en_seguimiento" | "cerrada";
+export type TipoSeguimiento = "entrevista_estudiante" | "comunicacion_apoderado" | "derivacion_psicologia" | "reforzamiento" | "reunion_coordinacion" | "otro";
+
+export interface Seguimiento {
+  id: number;
+  fecha: string;
+  tipo: TipoSeguimiento;
+  detalle: string;
+  proxima_revision: string | null;
+  usuario: string;
+  usuario_rol: Rol | null;
+}
+
+export interface Alerta {
+  id: number;
+  codigo: string;
+  nombre: string | null;
+  grado: string;
+  periodo: string;
+  periodo_nombre: string;
+  nivel: Nivel;
+  motivo: string;
+  creada: string;
+  estado: EstadoAlerta;
+  dias_abierta: number;
+  ya_no_en_riesgo_alto: boolean;
+  nivel_actual: Nivel | null;
+  n_seguimientos: number;
+  ultimo_seguimiento: { fecha: string; tipo: TipoSeguimiento } | null;
+  proxima_revision: string | null;
+  cerrada_en: string | null;
+  cerrada_por: string | null;
+  cierre_motivo: string | null;
+  seguimientos?: Seguimiento[];
+}
+
+export interface ResumenAlertas {
+  nueva: number;
+  en_seguimiento: number;
+  cerrada: number;
+  abiertas: number;
+  total: number;
+  ya_no_en_riesgo_alto?: number;
+}
+
+export interface AvisoCorreo {
+  id: number;
+  alerta_id: number | null;
+  para: string;
+  asunto: string;
+  cuerpo: string;
+  creado: string;
+  modo: "prueba" | "real";
+  enviado: boolean;
+  error: string | null;
+}
+
 export interface Ficha extends Estudiante {
+  alertas: Alerta[];
   matriculas: { anio: number; nivel_educativo: string; grado: string }[];
   informe: Informe;
   historial: { periodo: string; periodo_nombre: string; curso: string; nota: number; examen: number | null; trabajos: number | null; nivel: Nivel; probabilidad: number }[];
@@ -299,6 +357,8 @@ async function descargar(ruta: string, nombreAlterno: string): Promise<void> {
   setTimeout(() => URL.revokeObjectURL(url), 10_000);
 }
 
+const json = (cuerpo: unknown): RequestInit => ({ method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(cuerpo) });
+
 export const api = {
   estadoPublico: () => pedir<EstadoPublico>("/api/estado"),
   ingresar: async (email: string, password: string): Promise<Usuario> => {
@@ -335,6 +395,18 @@ export const api = {
   formulario: () => pedir<{ nota_aprobatoria: number; campos: Campo[] }>("/api/formulario"),
   evaluar: (cuerpo: { nota_actual: number; nota_anterior: number | null; perfil: Record<string, string | number> }) =>
     pedir<ResultadoEvaluacion>("/api/evaluar", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(cuerpo) }),
+  alertas: (estado?: string, grado?: string) => {
+    const q = new URLSearchParams();
+    if (estado) q.set("estado", estado);
+    if (grado) q.set("grado", grado);
+    return pedir<Alerta[]>(`/api/alertas${q.size ? `?${q}` : ""}`);
+  },
+  resumenAlertas: () => pedir<ResumenAlertas>("/api/alertas/resumen"),
+  alerta: (id: number) => pedir<Alerta>(`/api/alertas/${id}`),
+  registrarSeguimiento: (id: number, cuerpo: { tipo: TipoSeguimiento; detalle: string; proxima_revision?: string | null }) => pedir<Alerta>(`/api/alertas/${id}/seguimientos`, json(cuerpo)),
+  cerrarAlerta: (id: number, motivo: string) => pedir<Alerta>(`/api/alertas/${id}/cerrar`, json({ motivo })),
+  generarAlertas: () => pedir<{ candidatas: number; creadas: number; avisos: number }>("/api/alertas/generar", { method: "POST" }),
+  avisosCorreo: () => pedir<{ modo_actual: "prueba" | "real"; avisos: AvisoCorreo[] }>("/api/avisos-correo"),
   descargarReporte: (codigo: string) => descargar(`/api/estudiantes/${encodeURIComponent(codigo)}/reporte.pdf`, `reporte_${codigo}.pdf`),
   descargarAula: (grado?: string) => descargar(`/api/aulas/exportar.csv${grado ? `?grado=${encodeURIComponent(grado)}` : ""}`, "riesgo_por_aula.csv"),
 };

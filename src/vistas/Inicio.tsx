@@ -1,5 +1,5 @@
 // Inicio: indicadores de riesgo, reparto por aula y estudiantes que requieren atención (REQ-06 y REQ-08).
-import { ArrowRight, Database, ShieldCheck } from "lucide-react";
+import { ArrowRight, BellRing, Database, ShieldCheck } from "lucide-react";
 import { api, type Calidad, type Estado, type Estudiante } from "../api";
 import { puede, useSesion } from "../sesion";
 import { Cargando, Encabezado, ErrorDeCarga, Insignia, ir, miles, pct, Reparto, Tarjeta, TituloTarjeta, useDatos } from "../ui";
@@ -25,6 +25,7 @@ export default function Inicio({ estado }: { estado: Estado | null }) {
   // Los totales salen del resumen por aula, que todos los roles reciben (el administrador no ve listas de estudiantes).
   const aulas = useDatos(api.aulas);
   const estudiantes = useDatos<Estudiante[]>(verFichas ? api.estudiantes : async () => []);
+  const alertas = useDatos(api.resumenAlertas);
   const calidad = useDatos<Calidad>(verDatos ? api.calidad : async () => ({ disponible: false }));
 
   if (estudiantes.cargando || aulas.cargando) return <Cargando texto="Cargando el panel…" />;
@@ -54,6 +55,21 @@ export default function Inicio({ estado }: { estado: Estado | null }) {
         <Indicador titulo="Riesgo medio" valor={medio} detalle={`${pct(medio / total)} · en seguimiento`} color="bg-amber-500" />
         <Indicador titulo="Riesgo bajo" valor={bajo} detalle={`${pct(bajo / total)} · sin señales`} color="bg-emerald-500" />
       </div>
+
+      {alertas.datos && (
+        <button onClick={() => ir("/alertas")} className="mt-4 flex w-full items-center gap-3 rounded-2xl border border-slate-200 bg-white px-5 py-3 text-left shadow-[0_1px_2px_rgba(15,23,42,0.04)] transition hover:border-pf-enlace">
+          <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-red-50 text-red-700">
+            <BellRing className="h-4 w-4" />
+          </span>
+          <span className="min-w-0 flex-1 text-[13px] text-slate-500">
+            Alertas abiertas: <span className="text-base font-semibold tabular-nums text-slate-900">{alertas.datos.abiertas}</span>
+            {alertas.datos.nueva > 0 && <span> · {alertas.datos.nueva} sin seguimiento</span>}
+          </span>
+          <span className="inline-flex items-center gap-1 text-[13px] font-semibold text-pf-enlace">
+            Ver <ArrowRight className="h-3.5 w-3.5" />
+          </span>
+        </button>
+      )}
 
       <EvolucionPorMes />
 

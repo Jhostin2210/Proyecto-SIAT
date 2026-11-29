@@ -1,8 +1,10 @@
 // Ficha del estudiante: nivel general, resultado por curso, informe con acciones, evolución y perfil (REQ-10 y REQ-12).
 import { useMemo, useState } from "react";
-import { ArrowDownRight, ArrowLeft, ArrowUpRight, MessageCircle, X } from "lucide-react";
+import { ArrowDownRight, ArrowLeft, ArrowUpRight, CheckCircle2, MessageCircle, X } from "lucide-react";
 import { CartesianGrid, Legend, Line, LineChart, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
-import { api, type Ficha as TFicha } from "../api";
+import { api, type Alerta, type Ficha as TFicha } from "../api";
+import { puede, useSesion } from "../sesion";
+import { AvisoYaNoEnRiesgo, fecha, InsigniaEstado, LineaDeTiempo } from "./Alertas";
 import { Aviso, Barra, Boton, BotonDescarga, Cargando, ErrorDeCarga, ESTILO, Insignia, ir, nota, pct, Tarjeta, TituloTarjeta, useDatos } from "../ui";
 
 const COLORES = ["#2563eb", "#db2777", "#0d9488", "#d97706", "#7c3aed", "#475569", "#dc2626", "#65a30d"];
@@ -12,11 +14,24 @@ const GRUPOS: [string, string][] = [
   ["habitos", "Hábitos"],
 ];
 
-function Comunicado({ ficha, cerrar }: { ficha: TFicha; cerrar: () => void }) {
+function Comunicado({ ficha, alerta, cerrar, alRegistrar }: { ficha: TFicha; alerta: Alerta | null; cerrar: () => void; alRegistrar: () => void }) {
   const [mensaje, setMensaje] = useState(ficha.informe.comunicado ?? "");
   const [numero, setNumero] = useState("");
   const digitos = numero.replace(/\D/g, "");
   const destino = digitos.length >= 9 ? (digitos.length === 9 ? `51${digitos}` : digitos) : "";
+  const [registro, setRegistro] = useState<"" | "guardando" | "listo" | string>("");
+  const registrar = async () => {
+    if (!alerta) return;
+    setRegistro("guardando");
+    try {
+      // Solo queda constancia de que se envió: ni el número ni el texto del mensaje se guardan.
+      await api.registrarSeguimiento(alerta.id, { tipo: "comunicacion_apoderado", detalle: "Se envió el comunicado al apoderado por WhatsApp." });
+      setRegistro("listo");
+      alRegistrar();
+    } catch (e) {
+      setRegistro((e as Error).message);
+    }
+  };
   const enlace = `https://wa.me/${destino}?text=${encodeURIComponent(mensaje)}`;
   return (
     <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/50 p-0 sm:items-center sm:p-6" role="dialog" aria-modal="true" aria-label="Comunicado al apoderado">
@@ -45,11 +60,18 @@ function Comunicado({ ficha, cerrar }: { ficha: TFicha; cerrar: () => void }) {
           </label>
           <Aviso>WhatsApp solo recibe el texto. Para enviar también el reporte, descárguelo en PDF y adjúntelo en la conversación.</Aviso>
         </div>
+        {registro !== "" && registro !== "guardando" && registro !== "listo" && <p className="px-6 pb-2 text-[13px] text-red-700">No se pudo registrar: {registro}</p>}
+        {registro === "listo" && <p className="px-6 pb-2 text-[13px] text-emerald-700">Quedó registrado en el seguimiento de la alerta.</p>}
         <div className="flex flex-wrap justify-end gap-2 border-t border-slate-100 px-6 py-4">
           <Boton variante="secundario" onClick={cerrar}>
             Cancelar
           </Boton>
-          <a href={enlace} target="_blank" rel="noreferrer" onClick={cerrar} className="inline-flex items-center gap-2 rounded-xl bg-emerald-600 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-emerald-700">
+          {alerta && (
+            <Boton variante="secundario" onClick={registrar} deshabilitado={registro === "guardando" || registro === "listo"} titulo="Deja constancia en el seguimiento de la alerta; no guarda el número">
+              <CheckCircle2 className="h-4 w-4" /> {registro === "listo" ? "Registrado" : "Registrar que se envió"}
+            </Boton>
+          )}
+          <a href={enlace} target="_blank" rel="noreferrer" className="inline-flex items-center gap-2 rounded-xl bg-emerald-600 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-emerald-700">
             <MessageCircle className="h-4 w-4" /> Abrir WhatsApp
           </a>
         </div>
@@ -60,7 +82,9 @@ function Comunicado({ ficha, cerrar }: { ficha: TFicha; cerrar: () => void }) {
 
 export default function Ficha({ codigo }: { codigo: string }) {
   const { datos: f, cargando, error, codigo: codigoError, recargar } = useDatos(() => api.ficha(codigo), [codigo]);
+  const { usuario } = useSesion();
   const [comunicado, setComunicado] = useState(false);
+  const [registrado, setRegistrado] = useState(false); // se anotó un seguimiento: la ficha se recarga al cerrar el comunicado
 
   const evolucion = useMemo(() => {
     if (!f) return { filas: [], cursos: [] as string[] };
@@ -187,6 +211,35 @@ export default function Ficha({ codigo }: { codigo: string }) {
         </Tarjeta>
       </div>
 
+      {/* Alertas y seguimiento */}
+      <Tarjeta className="mt-5">
+        <TituloTarjeta titulo="Alertas y seguimiento" detalle="Historial de las alertas de riesgo alto de este estudiante y de lo que se hizo en cada una" />
+        {f.alertas.length === 0 ? (
+          <p className="px-6 pb-6 pt-4 text-[13px] text-slate-500">Este estudiante no tiene alertas.</p>
+        ) : (
+          <div className="divide-y divide-slate-100 pt-2">
+            {f.alertas.map((a) => (
+              <div key={a.id} className="px-6 py-5">
+                <div className="flex flex-wrap items-center gap-2">
+                  <InsigniaEstado estado={a.estado} />
+                  {a.ya_no_en_riesgo_alto && <AvisoYaNoEnRiesgo />}
+                  <span className="text-[13px] text-slate-500">
+                    {a.periodo_nombre} · creada el {fecha(a.creada)}
+                  </span>
+                  <button onClick={() => ir(`/alertas/${a.id}`)} className="ml-auto text-[13px] font-semibold text-pf-enlace hover:text-pf-enlace-fuerte">
+                    {a.estado !== "cerrada" && puede(usuario.rol, "seguimiento") ? "Registrar seguimiento" : "Abrir alerta"}
+                  </button>
+                </div>
+                <p className="mt-2 text-sm leading-6 text-slate-700">{a.motivo}</p>
+                <div className="mt-4">
+                  <LineaDeTiempo alerta={a} />
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </Tarjeta>
+
       {/* Evolución de las notas */}
       {evolucion.filas.length > 1 && (
         <Tarjeta className="mt-5">
@@ -234,7 +287,7 @@ export default function Ficha({ codigo }: { codigo: string }) {
       )}
 
       <p className="mt-5 text-xs leading-5 text-slate-500">El nivel de riesgo es una estimación de apoyo para el tutor. No reemplaza el criterio del docente ni es una calificación.</p>
-      {comunicado && <Comunicado ficha={f} cerrar={() => setComunicado(false)} />}
+      {comunicado && <Comunicado ficha={f} alerta={puede(usuario.rol, "seguimiento") ? (f.alertas.find((a) => a.estado !== "cerrada") ?? null) : null} cerrar={() => (setComunicado(false), registrado && (setRegistrado(false), recargar()))} alRegistrar={() => setRegistrado(true)} />}
     </>
   );
 }

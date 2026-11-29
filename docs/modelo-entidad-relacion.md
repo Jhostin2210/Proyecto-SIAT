@@ -1,6 +1,6 @@
 # Modelo entidad-relación de la base de datos
 
-Actividad A-2.1.1.2 del cronograma (paquete 1.2.1, entregable E-01). El diagrama sale de la definición de las tablas en `backend/etl/modelo_datos.py`, que sirve igual para PostgreSQL (producción) y SQLite (pruebas locales). Versión del 24/11/2026, con las tablas `competencias` (SC-14) y `retiros`. Este documento no contiene datos de ningún estudiante.
+Actividad A-2.1.1.2 del cronograma (paquete 1.2.1, entregable E-01). El diagrama sale de la definición de las tablas en `backend/etl/modelo_datos.py`, que sirve igual para PostgreSQL (producción) y SQLite (pruebas locales). Versión del 24/11/2026, con las tablas `competencias` (SC-14) y `retiros`; el 28/11/2026 se agregaron `alertas_riesgo`, `seguimientos` y `avisos_correo` (paquete 1.4.1) y la tabla `alertas` original quedó en desuso. Este documento no contiene datos de ningún estudiante.
 
 ## Diagrama
 
@@ -24,7 +24,12 @@ erDiagram
     usuarios ||--o{ usuario_grados : "atiende"
     cargas ||--o{ notas : "trae"
     cargas ||--o{ competencias : "trae"
-    predicciones ||--o{ alertas : "genera"
+    predicciones ||--o{ alertas : "genera (en desuso)"
+    estudiantes ||--o{ alertas_riesgo : "genera"
+    alertas_riesgo ||--o{ seguimientos : "registra"
+    alertas_riesgo ||--o{ avisos_correo : "avisa"
+    usuarios ||--o{ seguimientos : "escribe"
+    usuarios ||--o{ alertas_riesgo : "cierra"
 
     estudiantes {
         int id PK
@@ -115,6 +120,39 @@ erDiagram
         int atendida
         datetime fecha
     }
+    alertas_riesgo {
+        int id PK
+        int estudiante_id FK
+        string periodo "único con estudiante_id"
+        string grado
+        string nivel "Riesgo alto"
+        text motivo
+        datetime creada
+        string estado "nueva, en_seguimiento o cerrada"
+        int cerrada_por FK
+        datetime cerrada_en
+        text cierre_motivo
+    }
+    seguimientos {
+        int id PK
+        int alerta_id FK
+        int usuario_id FK
+        datetime fecha
+        string tipo
+        string detalle "máx. 1000"
+        date proxima_revision
+    }
+    avisos_correo {
+        int id PK
+        int alerta_id FK
+        string para
+        string asunto
+        text cuerpo
+        datetime creado
+        string modo "prueba o real"
+        bool enviado
+        text error
+    }
     asistencia {
         int id PK
         int estudiante_id FK
@@ -169,7 +207,10 @@ erDiagram
 | `predicciones` | Nivel de riesgo y probabilidad de cada estudiante en su último periodo. | 60 |
 | `retiros` | Estudiantes que dejaron el colegio, confirmados por el Product Owner: conservan sus notas, pero no se clasifican en el periodo actual. | 1 |
 | `clasificaciones` | Bitácora de cada clasificación: fecha, motivo, versión y cuántos estudiantes hay en cada nivel. | 9 |
-| `alertas` | Alertas generadas a partir de las predicciones (Sprint 4). | 0 |
+| `alertas` | **En desuso** (la primera idea, ligada a `predicciones`): no se usa ni se borró. | 0 |
+| `alertas_riesgo` | Una alerta por estudiante y periodo en «Riesgo alto» (único por ambos), con su estado y el motivo; la cierra una persona, nunca el sistema. Ver `docs/alertas-y-seguimiento.md`. | 0 |
+| `seguimientos` | Lo que se hizo por cada alerta: tipo, detalle (máx. 1 000), usuario y próxima revisión. Se borran con su alerta. | 0 |
+| `avisos_correo` | Bandeja de salida de los avisos a los tutores: destinatario, asunto, cuerpo (sin nombres de estudiantes), modo, si se envió y el error. | 0 |
 | `asistencia` | Inasistencias por periodo (sin datos digitales todavía). | 0 |
 | `incidencias` | Incidencias de conducta (sin datos digitales todavía). | 0 |
 | `usuarios` | Cuentas con su rol (docente, coordinación, psicología, dirección o administrador) y la contraseña con scrypt. Las cuentas reales se crean con `etl.crear_usuario`. | 0 |

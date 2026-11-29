@@ -35,7 +35,7 @@ Actividad A-0.1.1.4 del cronograma. Describe las piezas del sistema, cómo circu
 | API | FastAPI | Render | Construida |
 | Página web | Vite, React, Tailwind, Recharts | Vercel | Construida: inicio, aulas, estudiantes, ficha, evaluación y modelo |
 | Usuarios, roles y acceso | Python estándar (scrypt, HMAC-SHA256), FastAPI | API | Construido (paquete 1.4.3); faltan las cuentas reales |
-| Alertas por correo, registro de seguimiento | Por definir | — | Sprint 4 |
+| Alertas, seguimiento y avisos por correo | Python estándar (`smtplib`), FastAPI | API | Construido (paquete 1.4.1); correo real pendiente de la aprobación de la Dirección. Ver [alertas-y-seguimiento.md](alertas-y-seguimiento.md) |
 
 ## Decisiones
 
@@ -51,7 +51,7 @@ Actividad A-0.1.1.4 del cronograma. Describe las piezas del sistema, cómo circu
 
 ## Modelo de datos
 
-Catorce tablas (`backend/database/schema.sql`):
+Diecisiete tablas (`backend/database/schema.sql`):
 
 | Tabla | Contenido |
 |---|---|
@@ -67,7 +67,10 @@ Catorce tablas (`backend/database/schema.sql`):
 | `asistencia`, `incidencias` | Listas, pero vacías: el colegio aún las lleva en papel |
 | `usuarios` | Cuentas con su rol (docente, coordinación, psicología, dirección o administrador) y su contraseña con scrypt |
 | `usuario_grados` | Aulas (grados) que atiende cada docente |
-| `alertas` | Para el Sprint 4 |
+| `alertas` | **En desuso**: la tabla original no se usa ni se borró |
+| `alertas_riesgo` | Una alerta por estudiante y periodo en «Riesgo alto», con estado (`nueva`, `en_seguimiento`, `cerrada`), quién la cerró y el motivo |
+| `seguimientos` | Línea de tiempo de cada alerta: tipo, detalle, usuario y próxima revisión |
+| `avisos_correo` | Bandeja de salida de los avisos a los tutores, con modo (prueba o real), si se envió y el error |
 
 ```
  estudiantes ──< matriculas
@@ -76,11 +79,15 @@ Catorce tablas (`backend/database/schema.sql`):
       ├──< notas >── cursos
       │      └────── periodos
       ├──< asistencia, incidencias
-      └──< predicciones ──< alertas
+      ├──< predicciones ──< alertas (en desuso)
+      └──< alertas_riesgo ──< seguimientos
+                    └──< avisos_correo
 
  cargas ──< notas          calidad_datos (independiente)
  usuarios ──< usuario_grados
 ```
+
+Las alertas nacen en `etl/alertas.py` al final de cada clasificación (`calcular_riesgo`), sin tocar el modelo ni los cortes. Detalle en [alertas-y-seguimiento.md](alertas-y-seguimiento.md).
 
 Restricciones que la base hace cumplir: nota entre 0 y 20; una sola nota por estudiante, curso, periodo, tipo de evaluación y tipo de nota; una sola matrícula por estudiante y año; un solo perfil por estudiante; nivel de riesgo solo bajo, medio o alto.
 

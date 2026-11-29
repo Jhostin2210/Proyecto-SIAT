@@ -16,6 +16,9 @@ const PERMISOS = {
   evaluar: ["docente", "coordinacion", "psicologia"], // formulario «Evaluar estudiante»
   gestionarAula: ["docente", "coordinacion"], // reevaluar un aula y exportarla en CSV
   verDatos: ["coordinacion", "direccion", "administrador"], // cargas, calidad, historial, clasificaciones
+  seguimiento: ["docente", "coordinacion", "psicologia"], // registrar seguimientos y cerrar alertas (el docente, solo las de sus aulas)
+  verAvisos: ["coordinacion", "administrador"], // bandeja de avisos por correo
+  generarAlertas: ["coordinacion", "administrador"], // forzar la generación de alertas
   administrar: ["administrador"], // ejecutar la validación y exportar las notas
 } satisfies Record<string, Rol[]>;
 

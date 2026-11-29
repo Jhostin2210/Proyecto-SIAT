@@ -14,8 +14,10 @@ Criterios:
 """
 
 from sqlalchemy import (
+    Boolean,
     CheckConstraint,
     Column,
+    Date,
     DateTime,
     Float,
     ForeignKey,
@@ -35,6 +37,8 @@ COMPONENTES = ("examen", "cuaderno", "libro", "oral", "practica", "exposicion", 
 TIPOS_EVALUACION = ("registro_mensual", "examen_mensual", "examen_trimestral")
 NIVELES_RIESGO = ("Riesgo bajo", "Riesgo medio", "Riesgo alto")
 ROLES = ("docente", "coordinacion", "psicologia", "direccion", "administrador")
+ESTADOS_ALERTA = ("nueva", "en_seguimiento", "cerrada")
+TIPOS_SEGUIMIENTO = ("entrevista_estudiante", "comunicacion_apoderado", "derivacion_psicologia", "reforzamiento", "reunion_coordinacion", "otro")
 
 
 def _en(columna: str, valores) -> str:
@@ -234,6 +238,59 @@ alertas = Table(
     Column("mensaje", Text, nullable=False),
     Column("atendida", Integer, nullable=False, default=0),
     Column("fecha", DateTime, server_default=func.now()),
+)
+
+# Alertas y seguimiento (paquete 1.4.1, «Motor de alertas»). La tabla «alertas» de arriba quedó en desuso: no se
+# usa ni se borra. Una alerta nace cuando un estudiante queda en «Riesgo alto» en un periodo y vive hasta que una
+# persona la cierra con un motivo; el sistema nunca la cierra solo. Se deriva del nivel ya calculado.
+alertas_riesgo = Table(
+    "alertas_riesgo",
+    metadata,
+    Column("id", Integer, primary_key=True),
+    Column("estudiante_id", Integer, ForeignKey("estudiantes.id", ondelete="CASCADE"), nullable=False),
+    Column("periodo", String(8), nullable=False),  # periodo de la clasificación que la originó: '2026-08'
+    Column("grado", String(20), nullable=False),
+    Column("nivel", String(20), nullable=False, default="Riesgo alto"),
+    Column("motivo", Text, nullable=False),  # cursos en riesgo alto, como los describe el informe
+    Column("creada", DateTime, nullable=False),
+    Column("estado", String(16), nullable=False, default="nueva"),
+    Column("cerrada_por", Integer, ForeignKey("usuarios.id", ondelete="SET NULL")),
+    Column("cerrada_en", DateTime),
+    Column("cierre_motivo", Text),
+    UniqueConstraint("estudiante_id", "periodo", name="uq_alerta_estudiante_periodo"),
+    CheckConstraint(_en("estado", ESTADOS_ALERTA), name="chk_estado_alerta"),
+    CheckConstraint(_en("nivel", ("Riesgo alto",)), name="chk_nivel_alerta"),
+)
+
+# Lo que hizo una persona por una alerta: línea de tiempo del caso.
+seguimientos = Table(
+    "seguimientos",
+    metadata,
+    Column("id", Integer, primary_key=True),
+    Column("alerta_id", Integer, ForeignKey("alertas_riesgo.id", ondelete="CASCADE"), nullable=False),
+    Column("usuario_id", Integer, ForeignKey("usuarios.id", ondelete="SET NULL")),
+    Column("fecha", DateTime, nullable=False),
+    Column("tipo", String(30), nullable=False),
+    Column("detalle", String(1000), nullable=False),
+    Column("proxima_revision", Date),
+    CheckConstraint(_en("tipo", TIPOS_SEGUIMIENTO), name="chk_tipo_seguimiento"),
+)
+
+# Bandeja de salida y registro de los avisos por correo a los tutores. El cuerpo no lleva nombres ni datos de
+# la familia o la salud: solo cuántas alertas hay, en qué aula y los códigos.
+avisos_correo = Table(
+    "avisos_correo",
+    metadata,
+    Column("id", Integer, primary_key=True),
+    Column("alerta_id", Integer, ForeignKey("alertas_riesgo.id", ondelete="SET NULL")),  # solo si el aviso es de una alerta
+    Column("para", String(100), nullable=False),
+    Column("asunto", String(200), nullable=False),
+    Column("cuerpo", Text, nullable=False),
+    Column("creado", DateTime, nullable=False),
+    Column("modo", String(8), nullable=False),
+    Column("enviado", Boolean, nullable=False, default=False),
+    Column("error", Text),
+    CheckConstraint(_en("modo", ("prueba", "real")), name="chk_modo_aviso"),
 )
 
 usuarios = Table(

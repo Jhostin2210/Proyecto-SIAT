@@ -199,3 +199,53 @@ CREATE TABLE alertas (
 	PRIMARY KEY (id), 
 	FOREIGN KEY(prediccion_id) REFERENCES predicciones (id) ON DELETE CASCADE
 );
+
+-- Paquete 1.4.1 «Motor de alertas»: la tabla «alertas» de arriba queda en desuso (no se usa ni se borra).
+CREATE TABLE alertas_riesgo (
+	id SERIAL NOT NULL, 
+	estudiante_id INTEGER NOT NULL, 
+	periodo VARCHAR(8) NOT NULL, 
+	grado VARCHAR(20) NOT NULL, 
+	nivel VARCHAR(20) NOT NULL, 
+	motivo TEXT NOT NULL, 
+	creada TIMESTAMP WITHOUT TIME ZONE NOT NULL, 
+	estado VARCHAR(16) NOT NULL, 
+	cerrada_por INTEGER, 
+	cerrada_en TIMESTAMP WITHOUT TIME ZONE, 
+	cierre_motivo TEXT, 
+	PRIMARY KEY (id), 
+	CONSTRAINT uq_alerta_estudiante_periodo UNIQUE (estudiante_id, periodo), 
+	CONSTRAINT chk_estado_alerta CHECK (estado IN ('nueva', 'en_seguimiento', 'cerrada')), 
+	CONSTRAINT chk_nivel_alerta CHECK (nivel IN ('Riesgo alto')), 
+	FOREIGN KEY(estudiante_id) REFERENCES estudiantes (id) ON DELETE CASCADE, 
+	FOREIGN KEY(cerrada_por) REFERENCES usuarios (id) ON DELETE SET NULL
+);
+
+CREATE TABLE seguimientos (
+	id SERIAL NOT NULL, 
+	alerta_id INTEGER NOT NULL, 
+	usuario_id INTEGER, 
+	fecha TIMESTAMP WITHOUT TIME ZONE NOT NULL, 
+	tipo VARCHAR(30) NOT NULL, 
+	detalle VARCHAR(1000) NOT NULL, 
+	proxima_revision DATE, 
+	PRIMARY KEY (id), 
+	CONSTRAINT chk_tipo_seguimiento CHECK (tipo IN ('entrevista_estudiante', 'comunicacion_apoderado', 'derivacion_psicologia', 'reforzamiento', 'reunion_coordinacion', 'otro')), 
+	FOREIGN KEY(alerta_id) REFERENCES alertas_riesgo (id) ON DELETE CASCADE, 
+	FOREIGN KEY(usuario_id) REFERENCES usuarios (id) ON DELETE SET NULL
+);
+
+CREATE TABLE avisos_correo (
+	id SERIAL NOT NULL, 
+	alerta_id INTEGER, 
+	para VARCHAR(100) NOT NULL, 
+	asunto VARCHAR(200) NOT NULL, 
+	cuerpo TEXT NOT NULL, 
+	creado TIMESTAMP WITHOUT TIME ZONE NOT NULL, 
+	modo VARCHAR(8) NOT NULL, 
+	enviado BOOLEAN NOT NULL, 
+	error TEXT, 
+	PRIMARY KEY (id), 
+	CONSTRAINT chk_modo_aviso CHECK (modo IN ('prueba', 'real')), 
+	FOREIGN KEY(alerta_id) REFERENCES alertas_riesgo (id) ON DELETE SET NULL
+);
