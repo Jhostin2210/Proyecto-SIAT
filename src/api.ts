@@ -5,6 +5,30 @@ export const API_URL: string = (import.meta.env.VITE_API_URL as string | undefin
 
 export type Nivel = "Riesgo alto" | "Riesgo medio" | "Riesgo bajo";
 
+export type Rol = "docente" | "coordinacion" | "psicologia" | "direccion" | "administrador";
+
+export interface Usuario {
+  nombre: string;
+  email: string;
+  rol: Rol;
+  grados: string[];
+}
+
+export interface CuentaDemo {
+  rol: Rol;
+  nombre: string;
+  email: string;
+  password: string;
+}
+
+/** Estado reducido y público: lo único que se pide antes de iniciar sesión. */
+export interface EstadoPublico {
+  base_de_datos: { conectada: boolean };
+  tipo_datos: "practica" | "reales" | null;
+  demo: boolean;
+  cuentas_demo: CuentaDemo[];
+}
+
 export interface Estado {
   base_de_datos: { conectada: boolean; error?: string };
   tipo_datos: "practica" | "reales" | null;
@@ -200,8 +224,46 @@ export interface Ejecucion {
   correctas: number;
 }
 
-async function pedir<T>(ruta: string, opciones?: RequestInit): Promise<T> {
-  const r = await fetch(`${API_URL}${ruta}`, opciones);
+// ───────── Sesión: el token vive en sessionStorage (se borra al cerrar la pestaña) ─────────
+const CLAVE_TOKEN = "sia-t-token";
+export const EVENTO_SESION_VENCIDA = "sia-t:sesion-vencida";
+
+export const leerToken = (): string | null => {
+  try {
+    return sessionStorage.getItem(CLAVE_TOKEN);
+  } catch {
+    return null;
+  }
+};
+const guardarToken = (token: string) => {
+  try {
+    sessionStorage.setItem(CLAVE_TOKEN, token);
+  } catch {
+    /* sin almacenamiento: la sesión dura hasta recargar */
+  }
+};
+export const borrarToken = () => {
+  try {
+    sessionStorage.removeItem(CLAVE_TOKEN);
+  } catch {
+    /* nada que borrar */
+  }
+};
+
+/** Error de la API con su código HTTP (401, 403, 429…). */
+export class ErrorApi extends Error {
+  estado: number;
+  constructor(mensaje: string, estado: number) {
+    super(mensaje);
+    this.estado = estado;
+  }
+}
+
+async function enviar(ruta: string, opciones?: RequestInit): Promise<Response> {
+  const cabeceras = new Headers(opciones?.headers);
+  const token = leerToken();
+  if (token) cabeceras.set("Authorization", `Bearer ${token}`);
+  const r = await fetch(`${API_URL}${ruta}`, { ...opciones, headers: cabeceras });
   if (!r.ok) {
     let detalle = `Error ${r.status}`;
     try {
@@ -209,13 +271,51 @@ async function pedir<T>(ruta: string, opciones?: RequestInit): Promise<T> {
     } catch {
       /* la respuesta no era JSON */
     }
-    throw new Error(detalle);
+    // Un 401 fuera del ingreso significa que la sesión venció: se limpia y la página vuelve al ingreso.
+    if (r.status === 401 && ruta !== "/api/auth/login") {
+      borrarToken();
+      window.dispatchEvent(new Event(EVENTO_SESION_VENCIDA));
+    }
+    throw new ErrorApi(detalle, r.status);
   }
-  return r.json();
+  return r;
+}
+
+async function pedir<T>(ruta: string, opciones?: RequestInit): Promise<T> {
+  return (await enviar(ruta, opciones)).json();
+}
+
+/** Descarga un archivo que la API protege con token: fetch + blob + enlace temporal. */
+async function descargar(ruta: string, nombreAlterno: string): Promise<void> {
+  const r = await enviar(ruta);
+  const nombre = /filename="?([^";]+)"?/.exec(r.headers.get("Content-Disposition") ?? "")?.[1] ?? nombreAlterno;
+  const url = URL.createObjectURL(await r.blob());
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = nombre;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 10_000);
 }
 
 export const api = {
-  estado: () => pedir<Estado>("/api/estado"),
+  estadoPublico: () => pedir<EstadoPublico>("/api/estado"),
+  ingresar: async (email: string, password: string): Promise<Usuario> => {
+    const r = await pedir<{ token: string; usuario: Usuario }>("/api/auth/login", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ email, password }) });
+    guardarToken(r.token);
+    return r.usuario;
+  },
+  yo: () => pedir<Usuario>("/api/auth/yo"),
+  salir: async () => {
+    try {
+      await pedir("/api/auth/salir", { method: "POST" });
+    } catch {
+      /* si falla, igual se descarta el token en este navegador */
+    }
+    borrarToken();
+  },
+  estado: () => pedir<Estado>("/api/estado/detalle"),
   estudiantes: () => pedir<Estudiante[]>("/api/estudiantes"),
   ficha: (codigo: string) => pedir<Ficha>(`/api/estudiantes/${encodeURIComponent(codigo)}`),
   aulas: () => pedir<Aula[]>("/api/aulas"),
@@ -231,10 +331,10 @@ export const api = {
   cargas: () => pedir<Carga[]>("/api/cargas"),
   historialCalidad: () => pedir<Ejecucion[]>("/api/calidad/historial"),
   ejecutarValidacion: () => pedir<{ criticas: number; avisos: number; fecha: string }>("/api/calidad/ejecutar", { method: "POST" }),
-  urlExportarNotas: () => `${API_URL}/api/exportar-csv`,
+  descargarNotas: () => descargar("/api/exportar-csv", "notas_sia_t.csv"),
   formulario: () => pedir<{ nota_aprobatoria: number; campos: Campo[] }>("/api/formulario"),
   evaluar: (cuerpo: { nota_actual: number; nota_anterior: number | null; perfil: Record<string, string | number> }) =>
     pedir<ResultadoEvaluacion>("/api/evaluar", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(cuerpo) }),
-  urlReporte: (codigo: string) => `${API_URL}/api/estudiantes/${encodeURIComponent(codigo)}/reporte.pdf`,
-  urlExportarAula: (grado?: string) => `${API_URL}/api/aulas/exportar.csv${grado ? `?grado=${encodeURIComponent(grado)}` : ""}`,
+  descargarReporte: (codigo: string) => descargar(`/api/estudiantes/${encodeURIComponent(codigo)}/reporte.pdf`, `reporte_${codigo}.pdf`),
+  descargarAula: (grado?: string) => descargar(`/api/aulas/exportar.csv${grado ? `?grado=${encodeURIComponent(grado)}` : ""}`, "riesgo_por_aula.csv"),
 };

@@ -34,7 +34,8 @@ Actividad A-0.1.1.4 del cronograma. Describe las piezas del sistema, cómo circu
 | Informe, reporte PDF y comunicado | Python, ReportLab | API | Construidos |
 | API | FastAPI | Render | Construida |
 | Página web | Vite, React, Tailwind, Recharts | Vercel | Construida: inicio, aulas, estudiantes, ficha, evaluación y modelo |
-| Alertas por correo, registro de seguimiento, usuarios y roles | Por definir | — | Sprint 4 |
+| Usuarios, roles y acceso | Python estándar (scrypt, HMAC-SHA256), FastAPI | API | Construido (paquete 1.4.3); faltan las cuentas reales |
+| Alertas por correo, registro de seguimiento | Por definir | — | Sprint 4 |
 
 ## Decisiones
 
@@ -45,12 +46,12 @@ Actividad A-0.1.1.4 del cronograma. Describe las piezas del sistema, cómo circu
 - **Código único por estudiante.** Nombres, un apellido y grado, más el perfil que usa el modelo; nunca DNI, fecha de nacimiento ni teléfonos.
 - **Los datos reales no salen del equipo del proyecto.** El repositorio y la API son públicos y aún no hay consentimiento de los apoderados; la demostración usa datos de práctica. Del colegio solo se publican cifras agregadas de la comprobación del modelo.
 - **El comunicado al apoderado lo envía una persona.** El sistema redacta el mensaje y abre WhatsApp; el tutor lo revisa y lo envía. Solo se ofrece en riesgo alto, y el número no se guarda.
-- **Sin métricas escritas a mano.** `GET /api/estado` informa qué datos se muestran y de dónde sale el nivel de riesgo; `GET /api/modelo` devuelve los archivos que escribieron el entrenamiento y la comprobación.
+- **Sin métricas escritas a mano.** `GET /api/estado/detalle` informa qué datos se muestran y de dónde sale el nivel de riesgo; `GET /api/modelo` devuelve los archivos que escribieron el entrenamiento y la comprobación.
 - **Si no hay modelo, se dice.** Sin el archivo del modelo, el sistema usa una regla por nota y lo rotula como tal.
 
 ## Modelo de datos
 
-Trece tablas (`backend/database/schema.sql`):
+Catorce tablas (`backend/database/schema.sql`):
 
 | Tabla | Contenido |
 |---|---|
@@ -64,7 +65,9 @@ Trece tablas (`backend/database/schema.sql`):
 | `cargas` | Bitácora de cada carga, para reconciliar el archivo con la base |
 | `calidad_datos` | Resultado de cada validación |
 | `asistencia`, `incidencias` | Listas, pero vacías: el colegio aún las lleva en papel |
-| `alertas`, `usuarios` | Para el Sprint 4; `usuarios` admite los cuatro roles y un administrador |
+| `usuarios` | Cuentas con su rol (docente, coordinación, psicología, dirección o administrador) y su contraseña con scrypt |
+| `usuario_grados` | Aulas (grados) que atiende cada docente |
+| `alertas` | Para el Sprint 4 |
 
 ```
  estudiantes ──< matriculas
@@ -75,16 +78,29 @@ Trece tablas (`backend/database/schema.sql`):
       ├──< asistencia, incidencias
       └──< predicciones ──< alertas
 
- cargas ──< notas          calidad_datos y usuarios (independientes)
+ cargas ──< notas          calidad_datos (independiente)
+ usuarios ──< usuario_grados
 ```
 
 Restricciones que la base hace cumplir: nota entre 0 y 20; una sola nota por estudiante, curso, periodo, tipo de evaluación y tipo de nota; una sola matrícula por estudiante y año; un solo perfil por estudiante; nivel de riesgo solo bajo, medio o alto.
+
+## Seguridad y acceso
+
+Desde el paquete 1.4.3, todas las rutas `/api/*` piden sesión, salvo `POST /api/auth/login` y el `GET /api/estado` reducido. La capa vive en tres módulos:
+
+- `backend/etl/seguridad.py`: contraseñas con scrypt y sal por usuario, token firmado con HMAC-SHA256 (vence a las 8 horas) y límite de 5 intentos fallidos por IP y correo en 15 minutos. Solo usa la biblioteca estándar.
+- `backend/etl/cuentas.py`: crear cuentas, restablecer contraseñas y cuentas de demostración (solo con base de práctica).
+- `backend/backend_api.py`: la dependencia `usuario_actual` lee el token y vuelve a consultar al usuario en cada pedido; `exigir(*roles)` aplica la matriz de acceso (403 si el rol no corresponde). El recorte por aula del docente se aplica después de la caché global `_resultados()`.
+
+La página guarda el token en `sessionStorage`, lo envía en `Authorization: Bearer` y muestra solo el menú que el rol puede usar; la API es quien decide. La matriz completa, las variables `SECRET_KEY` y `CORS_ORIGINS` y la creación de cuentas están en [seguridad-y-roles.md](seguridad-y-roles.md).
 
 ## Pasar a la base gestionada
 
 1. Crear el proyecto de PostgreSQL y ejecutar `backend/database/schema.sql`.
 2. En Render, definir `USE_SQLITE_FALLBACK=false`, `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`, `DB_PASSWORD` y `CARGAR_DATOS_PRACTICA=false`.
 3. Definir los mismos secretos en GitHub para que la validación nocturna revise esa base.
-4. Cargar los datos reales con `python -m etl.cargar_notas`, una vez resuelto el consentimiento de los apoderados y restringido el acceso a la API con usuarios y roles.
+4. En Render, definir también `SECRET_KEY` (y `CORS_ORIGINS` si la página cambia de dirección).
+5. Crear las cuentas reales con `python -m etl.crear_usuario` (ver [seguridad-y-roles.md](seguridad-y-roles.md)).
+6. Cargar los datos reales con `python -m etl.cargar_notas`, una vez resuelto el consentimiento de los apoderados. Con datos reales se borran las cuentas de demostración.
 
 Las claves nunca van en el repositorio.

@@ -1,6 +1,7 @@
 // Inicio: indicadores de riesgo, reparto por aula y estudiantes que requieren atención (REQ-06 y REQ-08).
 import { ArrowRight, Database, ShieldCheck } from "lucide-react";
-import { api, type Estado } from "../api";
+import { api, type Calidad, type Estado, type Estudiante } from "../api";
+import { puede, useSesion } from "../sesion";
 import { Cargando, Encabezado, ErrorDeCarga, Insignia, ir, miles, pct, Reparto, Tarjeta, TituloTarjeta, useDatos } from "../ui";
 import EvolucionPorMes, { ClasificacionSemanal } from "./Evolucion";
 
@@ -18,31 +19,34 @@ function Indicador({ titulo, valor, detalle, color }: { titulo: string; valor: n
 }
 
 export default function Inicio({ estado }: { estado: Estado | null }) {
-  const estudiantes = useDatos(api.estudiantes);
+  const { usuario } = useSesion();
+  const verFichas = puede(usuario.rol, "fichas");
+  const verDatos = puede(usuario.rol, "verDatos");
+  // Los totales salen del resumen por aula, que todos los roles reciben (el administrador no ve listas de estudiantes).
   const aulas = useDatos(api.aulas);
-  const calidad = useDatos(api.calidad);
+  const estudiantes = useDatos<Estudiante[]>(verFichas ? api.estudiantes : async () => []);
+  const calidad = useDatos<Calidad>(verDatos ? api.calidad : async () => ({ disponible: false }));
 
   if (estudiantes.cargando || aulas.cargando) return <Cargando texto="Cargando el panel…" />;
-  if (estudiantes.error || !estudiantes.datos || !aulas.datos) return <ErrorDeCarga mensaje={estudiantes.error ?? aulas.error ?? "Sin respuesta"} reintentar={() => (estudiantes.recargar(), aulas.recargar())} />;
+  if (estudiantes.error || !estudiantes.datos || aulas.error || !aulas.datos)
+    return <ErrorDeCarga mensaje={estudiantes.error ?? aulas.error ?? "Sin respuesta"} codigo={estudiantes.codigo ?? aulas.codigo} reintentar={() => (estudiantes.recargar(), aulas.recargar())} />;
 
-  const lista = estudiantes.datos;
-  const total = lista.length;
-  const cuenta = (nivel: string) => lista.filter((e) => e.nivel === nivel).length;
-  const [alto, medio, bajo] = [cuenta("Riesgo alto"), cuenta("Riesgo medio"), cuenta("Riesgo bajo")];
-  const atencion = lista.filter((e) => e.nivel === "Riesgo alto").slice(0, 6);
+  const total = aulas.datos.reduce((n, a) => n + a.estudiantes, 0);
+  const [alto, medio, bajo] = [aulas.datos.reduce((n, a) => n + a.alto, 0), aulas.datos.reduce((n, a) => n + a.medio, 0), aulas.datos.reduce((n, a) => n + a.bajo, 0)];
+  const atencion = estudiantes.datos.filter((e) => e.nivel === "Riesgo alto").slice(0, 6);
 
   if (total === 0)
     return (
       <>
         <Encabezado titulo="Panel de alerta temprana" />
-        <Tarjeta className="p-8 text-center text-sm text-slate-500">La base de datos todavía no tiene notas cargadas.</Tarjeta>
+        <Tarjeta className="p-8 text-center text-sm text-slate-500">{usuario.rol === "docente" ? "Todavía no tiene aulas asignadas o sus aulas no tienen notas." : "La base de datos todavía no tiene notas cargadas."}</Tarjeta>
       </>
     );
 
   return (
     <>
       <Encabezado titulo="Panel de alerta temprana" detalle={estado?.periodo_actual ? `Situación al cierre de ${estado.periodo_actual.nombre.toLowerCase()}` : undefined} />
-      <ClasificacionSemanal />
+      {verDatos && <ClasificacionSemanal />}
 
       <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
         <Indicador titulo="Estudiantes evaluados" valor={total} detalle={`${aulas.datos.length} aulas`} />
@@ -54,12 +58,12 @@ export default function Inicio({ estado }: { estado: Estado | null }) {
       <EvolucionPorMes />
 
       <div className="mt-5 grid gap-5 lg:grid-cols-5">
-        <Tarjeta className="lg:col-span-3">
+        <Tarjeta className={verFichas ? "lg:col-span-3" : "lg:col-span-5"}>
           <TituloTarjeta titulo="Riesgo por aula" detalle="Proporción de estudiantes en cada nivel" />
           <ul className="px-3 pb-3 pt-3">
             {aulas.datos.map((a) => (
               <li key={a.grado}>
-                <button onClick={() => ir(`/aulas/${encodeURIComponent(a.grado)}`)} className="grid w-full grid-cols-[7.5rem_1fr_auto] items-center gap-4 rounded-xl px-3 py-2.5 text-left transition hover:bg-slate-50">
+                <button onClick={() => ir(`/aulas/${encodeURIComponent(a.grado)}`)} disabled={!verFichas} className={`grid w-full grid-cols-[7.5rem_1fr_auto] items-center gap-4 rounded-xl px-3 py-2.5 text-left transition ${verFichas ? "hover:bg-slate-50" : "cursor-default"}`}>
                   <span className="text-sm font-medium text-slate-800">{a.grado}</span>
                   <Reparto alto={a.alto} medio={a.medio} bajo={a.bajo} />
                   <span className="w-28 text-right text-xs tabular-nums text-slate-500">
@@ -72,6 +76,7 @@ export default function Inicio({ estado }: { estado: Estado | null }) {
           </ul>
         </Tarjeta>
 
+        {verFichas && (
         <Tarjeta className="lg:col-span-2">
           <TituloTarjeta
             titulo="Requieren atención"
@@ -102,9 +107,11 @@ export default function Inicio({ estado }: { estado: Estado | null }) {
             </ul>
           )}
         </Tarjeta>
+        )}
       </div>
 
       <div className="mt-5 grid gap-5 md:grid-cols-2">
+        {verDatos && (
         <Tarjeta className="p-6">
           <div className="flex items-start gap-3">
             <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-slate-100 text-slate-600">
@@ -128,6 +135,7 @@ export default function Inicio({ estado }: { estado: Estado | null }) {
             </div>
           </div>
         </Tarjeta>
+        )}
 
         <Tarjeta className="p-6">
           <h2 className="text-[15px] font-semibold text-slate-900">De dónde sale el nivel de riesgo</h2>

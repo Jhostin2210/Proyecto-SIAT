@@ -69,6 +69,15 @@ CREATE TABLE usuarios (
 	UNIQUE (email)
 );
 
+CREATE TABLE usuario_grados (
+	id SERIAL NOT NULL, 
+	usuario_id INTEGER NOT NULL, 
+	grado VARCHAR(20) NOT NULL, 
+	PRIMARY KEY (id), 
+	CONSTRAINT uq_usuario_grado UNIQUE (usuario_id, grado), 
+	FOREIGN KEY(usuario_id) REFERENCES usuarios (id) ON DELETE CASCADE
+);
+
 CREATE TABLE asistencia (
 	id SERIAL NOT NULL, 
 	estudiante_id INTEGER NOT NULL, 

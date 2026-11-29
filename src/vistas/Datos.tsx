@@ -1,8 +1,9 @@
 // Datos: pantalla del administrador (encargado de TI). Cargas, reconciliación y calidad de los datos (paquetes 1.2.1 y 1.2.2; REQ-01 y REQ-02).
 import { useState } from "react";
-import { CheckCircle2, Download, ExternalLink, Loader2, ShieldCheck, TriangleAlert } from "lucide-react";
+import { CheckCircle2, ExternalLink, Loader2, ShieldCheck, TriangleAlert } from "lucide-react";
 import { api } from "../api";
-import { Boton, Cargando, Encabezado, ErrorDeCarga, miles, Tarjeta, TituloTarjeta, useDatos } from "../ui";
+import { puede, useSesion } from "../sesion";
+import { Boton, BotonDescarga, Cargando, Encabezado, ErrorDeCarga, miles, Tarjeta, TituloTarjeta, useDatos } from "../ui";
 
 const ACCIONES_GITHUB = "https://github.com/Jhostin2210/Proyecto-SIAT/actions";
 
@@ -66,6 +67,8 @@ function BitacoraClasificaciones() {
 }
 
 export default function Datos() {
+  const { usuario } = useSesion();
+  const administra = puede(usuario.rol, "administrar");
   const estado = useDatos(api.estado);
   const cargas = useDatos(api.cargas);
   const calidad = useDatos(api.calidad);
@@ -88,7 +91,7 @@ export default function Datos() {
   };
 
   if (estado.cargando || cargas.cargando || calidad.cargando) return <Cargando />;
-  if (estado.error || cargas.error || calidad.error) return <ErrorDeCarga mensaje={estado.error ?? cargas.error ?? calidad.error ?? "Sin respuesta"} reintentar={() => (estado.recargar(), cargas.recargar(), calidad.recargar())} />;
+  if (estado.error || cargas.error || calidad.error) return <ErrorDeCarga mensaje={estado.error ?? cargas.error ?? calidad.error ?? "Sin respuesta"} codigo={estado.codigo ?? cargas.codigo ?? calidad.codigo} reintentar={() => (estado.recargar(), cargas.recargar(), calidad.recargar())} />;
 
   const e = estado.datos!;
   const c = calidad.datos!;
@@ -100,15 +103,17 @@ export default function Datos() {
         titulo="Datos y calidad"
         detalle="Entregable E-01 · Módulo de integración y limpieza de datos (paquetes 1.2.1 y 1.2.2 de la EDT)"
         acciones={
-          <>
-            <a href={api.urlExportarNotas()} className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 transition hover:bg-slate-50">
-              <Download className="h-4 w-4" /> Exportar notas
-            </a>
-            <Boton onClick={validar} deshabilitado={validando}>
-              {validando ? <Loader2 className="h-4 w-4 animate-spin" /> : <ShieldCheck className="h-4 w-4" />}
-              {validando ? "Validando…" : "Validar ahora"}
-            </Boton>
-          </>
+          administra ? (
+            <>
+              <BotonDescarga descargar={api.descargarNotas}>Exportar notas</BotonDescarga>
+              <Boton onClick={validar} deshabilitado={validando}>
+                {validando ? <Loader2 className="h-4 w-4 animate-spin" /> : <ShieldCheck className="h-4 w-4" />}
+                {validando ? "Validando…" : "Validar ahora"}
+              </Boton>
+            </>
+          ) : (
+            <span className="text-[13px] text-slate-500">Solo lectura: validar y exportar es del administrador.</span>
+          )
         }
       />
       {error && <div className="mb-4 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-[13px] text-red-800">No se pudo validar: {error}</div>}

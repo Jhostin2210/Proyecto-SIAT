@@ -21,6 +21,7 @@ erDiagram
     periodos ||--o{ predicciones : "agrupa"
     periodos ||--o{ asistencia : "agrupa"
     periodos ||--o{ incidencias : "agrupa"
+    usuarios ||--o{ usuario_grados : "atiende"
     cargas ||--o{ notas : "trae"
     cargas ||--o{ competencias : "trae"
     predicciones ||--o{ alertas : "genera"
@@ -135,6 +136,11 @@ erDiagram
         string rol
         string password_hash
     }
+    usuario_grados {
+        int id PK
+        int usuario_id FK
+        string grado
+    }
     calidad_datos {
         int id PK
         datetime fecha
@@ -166,10 +172,12 @@ erDiagram
 | `alertas` | Alertas generadas a partir de las predicciones (Sprint 4). | 0 |
 | `asistencia` | Inasistencias por periodo (sin datos digitales todavía). | 0 |
 | `incidencias` | Incidencias de conducta (sin datos digitales todavía). | 0 |
-| `usuarios` | Cuentas con su rol: administrador, dirección, coordinación y docente (Sprint 4). | 0 |
+| `usuarios` | Cuentas con su rol (docente, coordinación, psicología, dirección o administrador) y la contraseña con scrypt. Las cuentas reales se crean con `etl.crear_usuario`. | 0 |
+| `usuario_grados` | Aulas que atiende cada docente. `grado` se escribe igual que en `matriculas.grado`; un par (usuario, grado) es único. | 0 |
 
 ## Reglas de integridad
 
+- Un docente no puede tener dos veces la misma aula (`uq_usuario_grado`); al borrar un usuario se borran sus aulas asignadas (borrado en cascada).
 - Un estudiante no puede tener dos notas del mismo curso, periodo, tipo y componente (`uq_nota`), ni dos promedios de la misma competencia en el mismo curso y periodo (`uq_competencia`).
 - Las notas y competencias van de 0 a 20; los componentes, tipos de evaluación y niveles de riesgo solo aceptan los valores del catálogo.
 - Al borrar un estudiante se borran sus notas, competencias, matrículas, perfil, predicciones y retiro (borrado en cascada). Un estudiante tiene a lo sumo un retiro (`unique`).

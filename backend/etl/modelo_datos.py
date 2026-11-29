@@ -247,6 +247,17 @@ usuarios = Table(
     CheckConstraint(_en("rol", ROLES), name="chk_rol"),
 )
 
+# Aulas (grados) que atiende cada docente. «grado» se escribe igual que en matriculas.grado ('3° Primaria').
+# Un docente solo ve a los estudiantes de estas aulas; los demás roles no necesitan filas aquí.
+usuario_grados = Table(
+    "usuario_grados",
+    metadata,
+    Column("id", Integer, primary_key=True),
+    Column("usuario_id", Integer, ForeignKey("usuarios.id", ondelete="CASCADE"), nullable=False),
+    Column("grado", String(20), nullable=False),
+    UniqueConstraint("usuario_id", "grado", name="uq_usuario_grado"),
+)
+
 # Bitácora de cada carga de datos: permite reconciliar el origen con la base.
 cargas = Table(
     "cargas",

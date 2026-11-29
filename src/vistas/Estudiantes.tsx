@@ -22,7 +22,7 @@ export default function Estudiantes() {
   }, [lista, busqueda, nivel, grado]);
 
   if (estudiantes.cargando) return <Cargando />;
-  if (estudiantes.error) return <ErrorDeCarga mensaje={estudiantes.error} reintentar={estudiantes.recargar} />;
+  if (estudiantes.error) return <ErrorDeCarga mensaje={estudiantes.error} codigo={estudiantes.codigo} reintentar={estudiantes.recargar} />;
 
   return (
     <>

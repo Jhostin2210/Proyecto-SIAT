@@ -1,7 +1,7 @@
 // Piezas de interfaz compartidas por todas las vistas.
 import { useEffect, useState, type ReactNode } from "react";
-import { Loader2 } from "lucide-react";
-import type { Nivel } from "./api";
+import { Download, Loader2, Moon, ShieldAlert, Sun } from "lucide-react";
+import { ErrorApi, type Nivel } from "./api";
 
 export const NIVELES: Nivel[] = ["Riesgo alto", "Riesgo medio", "Riesgo bajo"];
 
@@ -25,22 +25,28 @@ export const nota = (v: number | null | undefined) => (v === null || v === undef
 export function useDatos<T>(cargar: () => Promise<T>, dependencias: unknown[] = []) {
   const [datos, setDatos] = useState<T | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [codigo, setCodigo] = useState<number | null>(null);
   const [cargando, setCargando] = useState(true);
   const [vuelta, setVuelta] = useState(0);
   useEffect(() => {
     let vigente = true;
     setCargando(true);
     setError(null);
+    setCodigo(null);
     cargar()
       .then((d) => vigente && setDatos(d))
-      .catch((e) => vigente && setError(e.message || "No se pudo conectar con el servidor."))
+      .catch((e) => {
+        if (!vigente) return;
+        setError(e.message || "No se pudo conectar con el servidor.");
+        setCodigo(e instanceof ErrorApi ? e.estado : null);
+      })
       .finally(() => vigente && setCargando(false));
     return () => {
       vigente = false;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [...dependencias, vuelta]);
-  return { datos, error, cargando, recargar: () => setVuelta((v) => v + 1) };
+  return { datos, error, codigo, cargando, recargar: () => setVuelta((v) => v + 1) };
 }
 
 export function Tarjeta({ children, className = "" }: { children: ReactNode; className?: string }) {
@@ -140,7 +146,26 @@ export function Aviso({ children, tono = "neutro" }: { children: ReactNode; tono
   );
 }
 
-export function ErrorDeCarga({ mensaje, reintentar }: { mensaje: string; reintentar: () => void }) {
+/** Aviso cuando la API (o el menú) niega el acceso a una pantalla o a un dato según el rol. */
+export function AccesoDenegado({ mensaje = "Su rol no tiene acceso a esta información." }: { mensaje?: string }) {
+  return (
+    <Tarjeta className="p-8 text-center">
+      <span className="mx-auto flex h-11 w-11 items-center justify-center rounded-full bg-amber-50 text-amber-700">
+        <ShieldAlert className="h-5 w-5" />
+      </span>
+      <p className="mt-3 text-sm font-semibold text-slate-900">Acceso no permitido</p>
+      <p className="mx-auto mt-1 max-w-md text-[13px] text-slate-500">{mensaje}</p>
+      <div className="mt-4">
+        <Boton variante="secundario" onClick={() => ir("/inicio")}>
+          Volver al inicio
+        </Boton>
+      </div>
+    </Tarjeta>
+  );
+}
+
+export function ErrorDeCarga({ mensaje, reintentar, codigo }: { mensaje: string; reintentar: () => void; codigo?: number | null }) {
+  if (codigo === 403) return <AccesoDenegado mensaje={mensaje} />;
   return (
     <Tarjeta className="p-8 text-center">
       <p className="text-sm font-semibold text-slate-900">No se pudieron cargar los datos</p>
@@ -163,5 +188,63 @@ export function Encabezado({ titulo, detalle, acciones }: { titulo: string; deta
       </div>
       {acciones && <div className="flex flex-wrap items-center gap-2">{acciones}</div>}
     </div>
+  );
+}
+
+/** Botón que descarga un archivo protegido con token (fetch + blob) y muestra si falla. */
+export function BotonDescarga({ children, descargar }: { children: ReactNode; descargar: () => Promise<void> }) {
+  const [bajando, setBajando] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const bajar = async () => {
+    setBajando(true);
+    setError(null);
+    try {
+      await descargar();
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBajando(false);
+    }
+  };
+  return (
+    <div className="flex flex-col items-stretch gap-1">
+      <Boton variante="secundario" onClick={bajar} deshabilitado={bajando}>
+        {bajando ? <Loader2 className="h-4 w-4 animate-spin" /> : <Download className="h-4 w-4" />}
+        {children}
+      </Boton>
+      {error && <p className="max-w-[14rem] text-[11px] leading-4 text-red-700">No se pudo descargar: {error}</p>}
+    </div>
+  );
+}
+
+export const Logo = ({ chico = false }: { chico?: boolean }) => (
+  <span className={`flex shrink-0 items-center justify-center overflow-hidden rounded-full bg-white ring-2 ring-pf-acento/70 ${chico ? "h-7 w-7" : "h-10 w-10"}`}>
+    <img src="/logo.jpeg" alt="Insignia del Colegio Peruano Francés" className="h-full w-full object-contain" />
+  </span>
+);
+
+/** Alterna el modo oscuro: clase «dark» en <html> y preferencia guardada en el navegador. «sobreClaro» es para fondos claros. */
+export function BotonTema({ conTexto = false, sobreClaro = false }: { conTexto?: boolean; sobreClaro?: boolean }) {
+  const [oscuro, setOscuro] = useState(() => document.documentElement.classList.contains("dark"));
+  const alternar = () => {
+    const nuevo = !oscuro;
+    document.documentElement.classList.toggle("dark", nuevo);
+    try {
+      localStorage.setItem("tema", nuevo ? "oscuro" : "claro");
+    } catch {
+      /* sin almacenamiento: el cambio dura hasta recargar */
+    }
+    setOscuro(nuevo);
+  };
+  return (
+    <button
+      onClick={alternar}
+      aria-label={oscuro ? "Cambiar a modo claro" : "Cambiar a modo oscuro"}
+      title={oscuro ? "Modo claro" : "Modo oscuro"}
+      className={`inline-flex items-center gap-2 rounded-lg transition ${sobreClaro ? "text-slate-500 hover:bg-slate-200/60 hover:text-slate-900" : "text-slate-300 hover:bg-white/10 hover:text-white"} ${conTexto ? "px-2 py-1.5 text-xs font-medium" : "p-1.5"}`}
+    >
+      {oscuro ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
+      {conTexto && (oscuro ? "Modo claro" : "Modo oscuro")}
+    </button>
   );
 }

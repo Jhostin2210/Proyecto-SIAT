@@ -63,7 +63,7 @@ export default function Evaluar() {
   }, [formulario.datos]);
 
   if (formulario.cargando) return <Cargando />;
-  if (formulario.error || !formulario.datos) return <ErrorDeCarga mensaje={formulario.error ?? "Sin respuesta"} reintentar={formulario.recargar} />;
+  if (formulario.error || !formulario.datos) return <ErrorDeCarga mensaje={formulario.error ?? "Sin respuesta"} codigo={formulario.codigo} reintentar={formulario.recargar} />;
   const campos = formulario.datos.campos;
 
   const notaValida = (t: string) => t !== "" && Number(t) >= 0 && Number(t) <= 20;

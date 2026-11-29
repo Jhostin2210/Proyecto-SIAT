@@ -19,11 +19,12 @@ El sistema carga la base de notas del colegio, valida los datos cada noche y cal
 | Reporte del estudiante en PDF y exportación por aula | Construidos |
 | Comunicado al apoderado | El sistema lo redacta y abre WhatsApp; el tutor lo revisa y lo envía. Solo en riesgo alto |
 | Datos de la demostración pública | **De práctica**: 135 estudiantes ficticios con la misma estructura que la base real. Los datos reales no se publican sin el consentimiento de los apoderados |
-| Alertas por correo, registro de seguimiento, usuarios y roles | Pendientes (Sprint 4) |
+| Usuarios y roles | Construidos (paquete 1.4.3): ingreso con correo y contraseña, cinco roles y acceso por aula para los docentes; ver [docs/seguridad-y-roles.md](docs/seguridad-y-roles.md). Faltan crear las cuentas reales con el colegio |
+| Alertas por correo, registro de seguimiento | Pendientes (Sprint 4) |
 
-`GET /api/estado` informa en todo momento qué datos se muestran y de dónde sale el nivel de riesgo.
+`GET /api/estado/detalle` (con sesión) informa en todo momento qué datos se muestran y de dónde sale el nivel de riesgo. `GET /api/estado` es público y reducido: no trae datos de estudiantes.
 
-Más detalle en [docs/arquitectura.md](docs/arquitectura.md), [docs/datos-y-variables.md](docs/datos-y-variables.md), [docs/modelo-y-validacion.md](docs/modelo-y-validacion.md), [docs/modelo-entidad-relacion.md](docs/modelo-entidad-relacion.md) y [docs/pruebas-sprint-2.md](docs/pruebas-sprint-2.md).
+Más detalle en [docs/arquitectura.md](docs/arquitectura.md), [docs/datos-y-variables.md](docs/datos-y-variables.md), [docs/modelo-y-validacion.md](docs/modelo-y-validacion.md), [docs/modelo-entidad-relacion.md](docs/modelo-entidad-relacion.md), [docs/seguridad-y-roles.md](docs/seguridad-y-roles.md) y [docs/pruebas-sprint-2.md](docs/pruebas-sprint-2.md).
 
 ## El modelo, en corto
 
@@ -54,6 +55,8 @@ El riesgo general de un estudiante junta sus cursos: basta un curso en riesgo al
 | `src/` | Página web (Vite + React + Tailwind). `App.tsx` es la estructura; cada pantalla está en `src/vistas/`. |
 | `backend/backend_api.py` | API (FastAPI). |
 | `backend/etl/modelo_datos.py` | Definición de las tablas. |
+| `backend/etl/seguridad.py`, `cuentas.py`, `crear_usuario.py` | Contraseñas, tokens y límite de intentos; cuentas de demostración; creación de cuentas reales. |
+| `backend/tests/` | Pruebas de la API (pytest). |
 | `backend/etl/leer_consolidado.py`, `cargar_notas.py` | Lectura de la base consolidada, asignación de códigos y carga. |
 | `backend/etl/validar_datos.py` | Reglas de calidad de los datos. |
 | `backend/etl/variables.py`, `perfil.py` | Entradas del modelo: nota por curso y perfil del estudiante. |
@@ -82,7 +85,25 @@ pip install -r requirements.txt
 uvicorn backend_api:app --reload --port 8000
 ```
 
-Queda en http://localhost:8000 (documentación en http://localhost:8000/docs).
+Queda en http://localhost:8000 (documentación en http://localhost:8000/docs). Con la base de práctica, la primera vez crea las cuentas de demostración.
+
+Variables de la API (ver [docs/seguridad-y-roles.md](docs/seguridad-y-roles.md)):
+
+| Variable | Para qué |
+|---|---|
+| `SECRET_KEY` | Firma los tokens de sesión. Si falta, se genera una al arrancar y las sesiones se pierden al reiniciar. En Render hay que crearla |
+| `CORS_ORIGINS` | Orígenes permitidos, separados por comas. Por defecto: `https://proyecto-siat.vercel.app,http://localhost:5173,http://localhost:4173` |
+
+**Cuentas de demostración** (solo con datos de práctica; contraseñas públicas): `docente@demo.sia-t`, `coordinacion@demo.sia-t`, `psicologia@demo.sia-t`, `direccion@demo.sia-t` y `administrador@demo.sia-t`, con contraseña `demo-<rol>-2026` (por ejemplo `demo-docente-2026`). La pantalla de ingreso las ofrece como botones. Las cuentas reales se crean con `python -m etl.crear_usuario`.
+
+**Pruebas** (desde `backend`):
+
+```powershell
+pip install -r requirements-dev.txt
+pytest -q
+```
+
+Usan una base de práctica temporal; nunca tocan `backend/data/privado/`.
 
 **Página** (Node.js 20 o superior):
 
@@ -96,6 +117,8 @@ Queda en http://localhost:3000. Por defecto consulta la API en línea. Para usar
 ```
 VITE_API_URL=http://localhost:8000
 ```
+
+La API local solo acepta los orígenes de `CORS_ORIGINS` (el puerto 3000 no está en la lista por defecto): levanta la página con `npx vite --port 5173` o agrega `http://localhost:3000` a `CORS_ORIGINS`.
 
 ## Cargar datos, validar y entrenar
 
@@ -115,10 +138,15 @@ Sin `SQLITE_PATH` se usa `sia_t_local.db`. Para PostgreSQL, las variables descri
 
 ## Endpoints de la API
 
+Todos piden sesión (cabecera `Authorization: Bearer <token>`) salvo los dos primeros. Qué rol usa cada uno: [docs/seguridad-y-roles.md](docs/seguridad-y-roles.md).
+
 | Método y ruta | Qué hace |
 |---|---|
-| `GET /api/estado` | Qué datos hay, periodos y origen del nivel de riesgo |
-| `GET /api/estudiantes` | Estudiantes con su nivel de riesgo general, de mayor a menor |
+| `GET /api/estado` | Público y reducido: conexión, tipo de datos y si hay cuentas de demostración |
+| `POST /api/auth/login` | Ingreso con correo y contraseña; devuelve el token (8 horas) y el usuario |
+| `GET /api/auth/yo`, `POST /api/auth/salir` | Usuario de la sesión; cierre de sesión |
+| `GET /api/estado/detalle` | Qué datos hay, periodos y origen del nivel de riesgo |
+| `GET /api/estudiantes` | Estudiantes con su nivel de riesgo general, de mayor a menor (el docente, solo los de sus aulas) |
 | `GET /api/estudiantes/{codigo}` | Ficha: informe, cursos, historial y perfil |
 | `GET /api/estudiantes/{codigo}/reporte.pdf` | Reporte del estudiante en PDF |
 | `GET /api/aulas` | Resumen por aula |

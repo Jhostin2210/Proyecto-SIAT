@@ -16,18 +16,21 @@ from contextlib import asynccontextmanager
 from typing import Optional
 
 import pandas as pd
-from fastapi import FastAPI, HTTPException
+from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import Response, StreamingResponse
+from fastapi.responses import JSONResponse, Response, StreamingResponse
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 
 from etl.cargar_notas import cargar_archivo
+from etl.cuentas import CUENTAS_DEMO, buscar_por_email, es_base_de_practica, es_cuenta_demo, grados_de, sembrar_cuentas_demo
 from etl.database import engine
 from etl.informe import ALTO, BAJO, MEDIO, nivel_de
-from etl.modelo_datos import NIVELES_RIESGO, calidad_datos, cargas, clasificaciones, crear_tablas, cursos, estudiantes, matriculas, notas, perfiles, periodos, predicciones
+from etl.modelo_datos import NIVELES_RIESGO, calidad_datos, cargas, clasificaciones, crear_tablas, cursos, estudiantes, matriculas, notas, perfiles, periodos, predicciones, usuarios
 from etl.perfil import COLUMNAS, DESCRIPCION, leer_base_publica, para_el_modelo
 from etl.reporte_pdf import reporte_estudiante
+from etl.seguridad import clave_de_firma, crear_token, gastar_tiempo_de_verificacion, huella_de, leer_token, limite_de_ingresos, verificar_password
 from etl.riesgo import RUTA_UMBRALES, calcular_riesgo, cargar_modelo, evaluar_cursos, informes, resumen_por_periodo, ultima_clasificacion
 from ml.clasificar_semanal import DIAS as DIAS_CLASIFICACION, clasificar_si_toca
 from etl.validar_datos import REGLAS_CRITICAS, validar
@@ -42,6 +45,12 @@ ORDEN_NIVEL = {ALTO: 0, MEDIO: 1, BAJO: 2}
 
 
 def preparar_base():
+    """Prepara los datos y las cuentas. Las cuentas de demostración solo se crean si la base es de práctica."""
+    _preparar_datos()
+    sembrar_cuentas_demo(engine)
+
+
+def _preparar_datos():
     """Crea las tablas. Si la base está vacía y hay datos de práctica, los carga para la demostración."""
     crear_tablas(engine)
     with engine.connect() as cx:
@@ -74,6 +83,7 @@ async def vigilar_clasificacion_semanal():
 
 @asynccontextmanager
 async def ciclo_de_vida(_: FastAPI):
+    clave_de_firma()  # avisa en el log si SECRET_KEY no está definida
     try:
         preparar_base()
     except Exception as e:  # la API debe poder arrancar y explicar el problema en /api/estado
@@ -90,7 +100,10 @@ app = FastAPI(
     lifespan=ciclo_de_vida,
 )
 
-app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_credentials=False, allow_methods=["*"], allow_headers=["*"])
+ORIGENES_POR_DEFECTO = "https://proyecto-siat.vercel.app,http://localhost:5173,http://localhost:4173"
+ORIGENES = [o.strip() for o in os.getenv("CORS_ORIGINS", ORIGENES_POR_DEFECTO).split(",") if o.strip()]
+# El token viaja en la cabecera Authorization, no en cookies: por eso allow_credentials=False.
+app.add_middleware(CORSMiddleware, allow_origins=ORIGENES, allow_credentials=False, allow_methods=["*"], allow_headers=["*"], expose_headers=["Content-Disposition"])
 
 
 def _json(ruta):
@@ -98,6 +111,103 @@ def _json(ruta):
         return None
     with open(ruta, "r", encoding="utf-8") as archivo:
         return json.load(archivo)
+
+
+# ───────────────────────── Roles y acceso (paquete 1.4.3) ─────────────────────────
+# La API aplica la matriz de acceso; la página solo oculta lo que la API ya niega. Detalle en docs/seguridad-y-roles.md.
+TODOS = ("docente", "coordinacion", "psicologia", "direccion", "administrador")
+VEN_FICHAS = ("docente", "coordinacion", "psicologia", "direccion")  # listas de estudiantes y fichas (el administrador no)
+EVALUAN = ("docente", "coordinacion", "psicologia")  # formulario «Evaluar estudiante»
+GESTIONAN_AULA = ("docente", "coordinacion")  # reevaluar un aula y exportarla en CSV
+VEN_DATOS = ("coordinacion", "direccion", "administrador")  # cargas, calidad, historial, clasificaciones (solo lectura)
+ADMINISTRAN = ("administrador",)  # ejecutar la validación y exportar las notas
+SIN_ACCESO = "Su rol no tiene acceso a esta información."
+
+_bearer = HTTPBearer(auto_error=False)
+
+
+def _no_autenticado(detalle: str = "Debe iniciar sesión.") -> HTTPException:
+    return HTTPException(status_code=401, detail=detalle, headers={"WWW-Authenticate": "Bearer"})
+
+
+def usuario_actual(credenciales: Optional[HTTPAuthorizationCredentials] = Depends(_bearer)) -> dict:
+    """Usuario del token. Se vuelve a leer de la base en cada pedido: si se borra la cuenta o cambia su rol o su clave, vale de inmediato."""
+    if credenciales is None:
+        raise _no_autenticado()
+    datos = leer_token(credenciales.credentials)
+    if not datos:
+        raise _no_autenticado("La sesión venció o no es válida. Inicie sesión de nuevo.")
+    with engine.connect() as cx:
+        u = cx.execute(select(usuarios).where(usuarios.c.id == datos["sub"])).mappings().first()
+        if not u or huella_de(u["password_hash"]) != datos["h"]:
+            raise _no_autenticado("La sesión venció o no es válida. Inicie sesión de nuevo.")
+        grados = grados_de(cx, u["id"])
+    if es_cuenta_demo(u["email"]) and not es_base_de_practica(engine):
+        raise _no_autenticado("Las cuentas de demostración solo existen con datos de práctica.")
+    return {"id": u["id"], "nombre": u["nombre"], "email": u["email"], "rol": u["rol"], "grados": grados}
+
+
+def exigir(*roles: str):
+    def dependencia(u: dict = Depends(usuario_actual)) -> dict:
+        if u["rol"] not in roles:
+            raise HTTPException(status_code=403, detail=SIN_ACCESO)
+        return u
+
+    return dependencia
+
+
+def _ver(lista: list, u: dict) -> list:
+    """Recorta una lista de estudiantes a las aulas del docente. Se aplica después de la caché global."""
+    return [e for e in lista if e["grado"] in u["grados"]] if u["rol"] == "docente" else lista
+
+
+def _exigir_aula(grado: Optional[str], u: dict) -> None:
+    if grado and u["rol"] == "docente" and grado not in u["grados"]:
+        raise HTTPException(status_code=403, detail="Esa aula no está entre las que usted atiende.")
+
+
+class Credenciales(BaseModel):
+    email: str = Field(..., max_length=100)
+    password: str = Field(..., max_length=200)
+
+
+def _perfil_publico(u: dict) -> dict:
+    return {"nombre": u["nombre"], "email": u["email"], "rol": u["rol"], "grados": u["grados"]}
+
+
+@app.post("/api/auth/login", summary="Inicia sesión y devuelve un token de 8 horas")
+def iniciar_sesion(c: Credenciales, request: Request):
+    email = c.email.strip().lower()
+    llave = (request.client.host if request.client else "?", email)
+    espera = limite_de_ingresos.segundos_de_espera(llave)
+    if espera:
+        return JSONResponse(status_code=429, content={"detail": "Demasiados intentos fallidos. Espere unos minutos antes de volver a intentar."}, headers={"Retry-After": str(espera)})
+    with engine.connect() as cx:
+        u = buscar_por_email(cx, email)
+        grados = grados_de(cx, u["id"]) if u else []
+    valido = False
+    if u:
+        valido = verificar_password(c.password, u["password_hash"])
+        if valido and es_cuenta_demo(u["email"]) and not es_base_de_practica(engine):
+            valido = False
+    else:
+        gastar_tiempo_de_verificacion(c.password)
+    if not valido:
+        limite_de_ingresos.fallo(llave)
+        raise HTTPException(status_code=401, detail="Correo o contraseña incorrectos")
+    limite_de_ingresos.acierto(llave)
+    token, vence = crear_token(u["id"], u["password_hash"])
+    return {"token": token, "vence": vence, "usuario": _perfil_publico({**u, "grados": grados})}
+
+
+@app.get("/api/auth/yo", summary="Usuario de la sesión")
+def quien_soy(u: dict = Depends(usuario_actual)):
+    return _perfil_publico(u)
+
+
+@app.post("/api/auth/salir", summary="Cierra la sesión (el cliente descarta el token)")
+def salir(_: dict = Depends(usuario_actual)):
+    return {"ok": True}
 
 
 # ───────────────────────── Resultados en memoria ─────────────────────────
@@ -167,8 +277,27 @@ def raiz():
     return {"app": "SIA-T - Sistema Inteligente de Alerta Temprana", "estado": "Servidor funcionando", "version": app.version, "fecha_servidor": ahora().isoformat(), "documentacion": "/docs"}
 
 
-@app.get("/api/estado", summary="Qué datos se muestran y de dónde sale el nivel de riesgo")
-def obtener_estado():
+@app.get("/api/estado", summary="Estado reducido y público: conexión, tipo de datos y si hay cuentas de demostración")
+def estado_publico():
+    """Sin datos de estudiantes. Con datos de práctica ofrece las cuentas de demostración (sus contraseñas son públicas a propósito)."""
+    try:
+        with engine.connect() as cx:
+            ultima = cx.execute(select(cargas.c.tipo_datos).order_by(cargas.c.id.desc()).limit(1)).scalar()
+            hay_demo = cx.execute(select(func.count()).select_from(usuarios).where(func.lower(usuarios.c.email).like("%@demo.sia-t"))).scalar() or 0
+        demo = bool(hay_demo) and es_base_de_practica(engine)
+        conectada = True
+    except Exception:
+        ultima, demo, conectada = None, False, False
+    return {
+        "base_de_datos": {"conectada": conectada},
+        "tipo_datos": ultima,
+        "demo": demo,
+        "cuentas_demo": [{"rol": c["rol"], "nombre": c["nombre"], "email": c["email"], "password": c["password"]} for c in CUENTAS_DEMO] if demo else [],
+    }
+
+
+@app.get("/api/estado/detalle", summary="Qué datos se muestran y de dónde sale el nivel de riesgo")
+def obtener_estado(_: dict = Depends(usuario_actual)):
     try:
         with engine.connect() as cx:
             n_est = cx.execute(select(func.count()).select_from(estudiantes)).scalar() or 0
@@ -204,8 +333,8 @@ def obtener_estado():
 
 # ───────────────────────── Estudiantes y aulas ─────────────────────────
 @app.get("/api/estudiantes", summary="Estudiantes con su nivel de riesgo general en su último periodo")
-def listar_estudiantes(grado: Optional[str] = None, nivel: Optional[str] = None):
-    lista = _resultados()["estudiantes"]
+def listar_estudiantes(grado: Optional[str] = None, nivel: Optional[str] = None, u: dict = Depends(exigir(*VEN_FICHAS))):
+    lista = _ver(_resultados()["estudiantes"], u)
     if grado:
         lista = [e for e in lista if e["grado"] == grado]
     if nivel:
@@ -213,17 +342,20 @@ def listar_estudiantes(grado: Optional[str] = None, nivel: Optional[str] = None)
     return lista
 
 
-def _est_por_codigo(codigo: str):
+def _est_por_codigo(codigo: str, u: dict):
     r = _resultados()
     est = next((e for e in r["estudiantes"] if e["codigo"] == codigo), None)
+    if u["rol"] == "docente" and (not est or est["grado"] not in u["grados"]):
+        # Mismo error si no existe o es de otra aula: el docente no puede averiguar qué códigos hay.
+        raise HTTPException(status_code=403, detail="Este estudiante no es de un aula que usted atiende.")
     if not est:
         raise HTTPException(status_code=404, detail="No existe un estudiante con ese código o no tiene notas.")
     return r, est
 
 
 @app.get("/api/estudiantes/{codigo}", summary="Ficha del estudiante: informe, cursos, historial y perfil")
-def ficha_estudiante(codigo: str):
-    r, est = _est_por_codigo(codigo)
+def ficha_estudiante(codigo: str, u: dict = Depends(exigir(*VEN_FICHAS))):
+    r, est = _est_por_codigo(codigo, u)
     casos = r["casos"]
     propios = casos[casos["est"] == est["id"]].sort_values(["orden", "curso"])
     historial = [
@@ -242,8 +374,8 @@ def ficha_estudiante(codigo: str):
 
 
 @app.get("/api/estudiantes/{codigo}/reporte.pdf", summary="Reporte del estudiante en PDF")
-def reporte_pdf(codigo: str):
-    r, est = _est_por_codigo(codigo)
+def reporte_pdf(codigo: str, u: dict = Depends(exigir(*VEN_FICHAS))):
+    r, est = _est_por_codigo(codigo, u)
     modelo = _json(RUTA_REPORTE)
     with engine.connect() as cx:
         ultima = cx.execute(select(cargas.c.tipo_datos).order_by(cargas.c.id.desc())).scalar()
@@ -262,24 +394,26 @@ def _aulas(lista) -> list:
 
 
 @app.get("/api/aulas", summary="Resumen por aula: estudiantes y niveles de riesgo")
-def listar_aulas():
-    return _aulas(_resultados()["estudiantes"])
+def listar_aulas(u: dict = Depends(exigir(*TODOS))):
+    return _aulas(_ver(_resultados()["estudiantes"], u))
 
 
 @app.post("/api/aulas/evaluar", summary="Vuelve a evaluar con el modelo a todos los estudiantes, o a un aula")
-def evaluar_aula(grado: Optional[str] = None):
+def evaluar_aula(grado: Optional[str] = None, u: dict = Depends(exigir(*GESTIONAN_AULA))):
+    _exigir_aula(grado, u)
     inicio = time.perf_counter()
     resumen = calcular_riesgo(engine, "a pedido")
     _memoria["clave"] = None
-    lista = _resultados()["estudiantes"]
+    lista = _ver(_resultados()["estudiantes"], u)
     if grado:
         lista = [e for e in lista if e["grado"] == grado]
     return {"grado": grado, "evaluados": len(lista), "niveles": _conteo(lista), "origen": resumen.get("origen"), "version": resumen.get("version"), "fecha": ahora().strftime("%Y-%m-%d %H:%M:%S"), "milisegundos": round((time.perf_counter() - inicio) * 1000), "estudiantes": lista}
 
 
 @app.get("/api/aulas/exportar.csv", summary="Exporta el resultado de un aula, o de todas")
-def exportar_aula(grado: Optional[str] = None):
-    lista = [e for e in _resultados()["estudiantes"] if not grado or e["grado"] == grado]
+def exportar_aula(grado: Optional[str] = None, u: dict = Depends(exigir(*GESTIONAN_AULA))):
+    _exigir_aula(grado, u)
+    lista = [e for e in _ver(_resultados()["estudiantes"], u) if not grado or e["grado"] == grado]
     salida = io.StringIO()
     w = csv.writer(salida)
     w.writerow(["codigo", "estudiante", "grado", "periodo", "promedio", "nivel_de_riesgo", "probabilidad", "cursos_en_riesgo_alto", "cursos_en_riesgo_medio", "resumen"])
@@ -289,7 +423,7 @@ def exportar_aula(grado: Optional[str] = None):
 
 # ───────────────────────── Modelo ─────────────────────────
 @app.get("/api/modelo", summary="Cómo se entrenó y probó el modelo, y qué pasó al aplicarlo en el colegio")
-def obtener_modelo():
+def obtener_modelo(_: dict = Depends(exigir(*TODOS))):
     reporte = _json(RUTA_REPORTE)
     if not reporte:
         return {"disponible": False, "mensaje": "Todavía no hay un modelo entrenado. El nivel de riesgo sale de una regla por nota."}
@@ -298,7 +432,7 @@ def obtener_modelo():
 
 # ───────────────────────── Clasificación semanal y evolución ─────────────────────────
 @app.get("/api/clasificaciones", summary="Bitácora de las clasificaciones del riesgo y fecha de la próxima semanal")
-def listar_clasificaciones():
+def listar_clasificaciones(_: dict = Depends(exigir(*VEN_DATOS))):
     crear_tablas(engine)
     with engine.connect() as cx:
         filas = [dict(f) for f in cx.execute(select(clasificaciones).order_by(clasificaciones.c.id.desc()).limit(20)).mappings()]
@@ -311,9 +445,27 @@ def listar_clasificaciones():
     }
 
 
+def _evolucion_visible(lista: list, u: dict) -> list:
+    """Al docente se le muestran solo sus aulas y los totales se recalculan con ellas."""
+    if u["rol"] != "docente":
+        return lista
+    salida = []
+    for p in lista:
+        aulas = [a for a in p["aulas"] if a["grado"] in u["grados"]]
+        if not aulas:
+            continue
+        n = sum(a["estudiantes"] for a in aulas)
+        con_promedio = [a for a in aulas if a["promedio"] is not None]
+        promedio = round(sum(a["promedio"] * a["estudiantes"] for a in con_promedio) / sum(a["estudiantes"] for a in con_promedio), 1) if con_promedio else None
+        salida.append({**{k: v for k, v in p.items() if k != "anterior"}, "estudiantes": n, "alto": sum(a["alto"] for a in aulas), "medio": sum(a["medio"] for a in aulas), "bajo": sum(a["bajo"] for a in aulas), "promedio": promedio, "aulas": aulas})
+    for anterior, actual in zip(salida, salida[1:]):
+        actual["anterior"] = anterior["periodo"]
+    return salida
+
+
 @app.get("/api/evolucion", summary="Niveles de riesgo y promedio por mes, en total y por aula, con el mes anterior")
-def evolucion(periodo: Optional[str] = None):
-    lista = resumen_por_periodo(engine)
+def evolucion(periodo: Optional[str] = None, u: dict = Depends(exigir(*TODOS))):
+    lista = _evolucion_visible(resumen_por_periodo(engine), u)
     if periodo:
         lista = [p for p in lista if p["periodo"] == periodo or p["periodo"] == next((x.get("anterior") for x in lista if x["periodo"] == periodo), None)]
     return lista
@@ -334,7 +486,7 @@ def _valores_tipicos() -> dict:
 
 
 @app.get("/api/formulario", summary="Campos del formulario «Evaluar estudiante» con sus opciones y valores de partida")
-def formulario():
+def formulario(_: dict = Depends(exigir(*EVALUAN))):
     tipicos = _valores_tipicos()
     campos = []
     for clave, d in DESCRIPCION.items():
@@ -354,7 +506,7 @@ class EntradaEvaluacion(BaseModel):
 
 
 @app.post("/api/evaluar", summary="Evalúa un caso con el modelo. No guarda nada.")
-def evaluar(entrada: EntradaEvaluacion):
+def evaluar(entrada: EntradaEvaluacion, _: dict = Depends(exigir(*EVALUAN))):
     modelo = cargar_modelo()
     if not modelo:
         raise HTTPException(status_code=503, detail="No hay un modelo entrenado.")
@@ -387,13 +539,13 @@ def evaluar(entrada: EntradaEvaluacion):
 
 # ───────────────────────── Datos: cargas, calidad y exportación ─────────────────────────
 @app.get("/api/cargas", summary="Bitácora de cargas de datos")
-def listar_cargas():
+def listar_cargas(_: dict = Depends(exigir(*VEN_DATOS))):
     with engine.connect() as cx:
         return [{**fila, "fecha": str(fila["fecha"])} for fila in cx.execute(select(cargas).order_by(cargas.c.id.desc())).mappings()]
 
 
 @app.get("/api/calidad", summary="Resultado de la última validación automática de los datos")
-def ultima_validacion():
+def ultima_validacion(_: dict = Depends(exigir(*VEN_DATOS))):
     with engine.connect() as cx:
         ultima = cx.execute(select(func.max(calidad_datos.c.fecha))).scalar()
         if ultima is None:
@@ -411,7 +563,7 @@ def ultima_validacion():
 
 
 @app.get("/api/calidad/historial", summary="Ejecuciones de la validación guardadas en esta base, de la más reciente a la más antigua")
-def historial_validaciones(limite: int = 30):
+def historial_validaciones(limite: int = 30, _: dict = Depends(exigir(*VEN_DATOS))):
     with engine.connect() as cx:
         filas = cx.execute(select(calidad_datos.c.fecha, calidad_datos.c.severidad, func.count()).group_by(calidad_datos.c.fecha, calidad_datos.c.severidad)).all()
     por_fecha = {}
@@ -422,12 +574,12 @@ def historial_validaciones(limite: int = 30):
 
 
 @app.post("/api/calidad/ejecutar", summary="Ejecuta ahora la validación de los datos")
-def ejecutar_validacion():
+def ejecutar_validacion(_: dict = Depends(exigir(*ADMINISTRAN))):
     return validar(engine)
 
 
 @app.get("/api/exportar-csv", summary="Exporta las notas de la base por código de estudiante, sin nombres")
-def exportar_csv():
+def exportar_csv(_: dict = Depends(exigir(*ADMINISTRAN))):
     salida = io.StringIO()
     w = csv.writer(salida)
     w.writerow(["codigo", "curso", "area", "periodo", "tipo_evaluacion", "componente", "nota", "validada"])

@@ -1,8 +1,9 @@
 // Aulas: resumen por grado y evaluación del aula completa con el modelo (REQ-08 y REQ-09).
 import { useState } from "react";
-import { ArrowLeft, CheckCircle2, Download, Loader2, PlayCircle } from "lucide-react";
+import { ArrowLeft, CheckCircle2, Loader2, PlayCircle } from "lucide-react";
 import { api, type Estudiante } from "../api";
-import { Barra, Boton, Cargando, Encabezado, ErrorDeCarga, Insignia, ir, nota, Reparto, Tarjeta, useDatos } from "../ui";
+import { puede, useSesion } from "../sesion";
+import { Barra, Boton, BotonDescarga, Cargando, Encabezado, ErrorDeCarga, Insignia, ir, nota, Reparto, Tarjeta, useDatos } from "../ui";
 
 export function TablaEstudiantes({ lista, conGrado = false }: { lista: Estudiante[]; conGrado?: boolean }) {
   if (lista.length === 0) return <p className="px-6 py-10 text-center text-sm text-slate-500">Ningún estudiante con esos criterios.</p>;
@@ -55,6 +56,8 @@ export function TablaEstudiantes({ lista, conGrado = false }: { lista: Estudiant
 }
 
 function Aula({ grado }: { grado: string }) {
+  const { usuario } = useSesion();
+  const gestiona = puede(usuario.rol, "gestionarAula");
   const estudiantes = useDatos(api.estudiantes);
   const [evaluando, setEvaluando] = useState(false);
   const [resultado, setResultado] = useState<{ evaluados: number; milisegundos: number; fecha: string } | null>(null);
@@ -75,7 +78,7 @@ function Aula({ grado }: { grado: string }) {
   };
 
   if (estudiantes.cargando && !estudiantes.datos) return <Cargando />;
-  if (estudiantes.error || !estudiantes.datos) return <ErrorDeCarga mensaje={estudiantes.error ?? "Sin respuesta"} reintentar={estudiantes.recargar} />;
+  if (estudiantes.error || !estudiantes.datos) return <ErrorDeCarga mensaje={estudiantes.error ?? "Sin respuesta"} codigo={estudiantes.codigo} reintentar={estudiantes.recargar} />;
   const lista = estudiantes.datos.filter((e) => e.grado === grado);
   const cuenta = (n: string) => lista.filter((e) => e.nivel === n).length;
 
@@ -88,15 +91,15 @@ function Aula({ grado }: { grado: string }) {
         titulo={grado}
         detalle={`${lista.length} estudiantes · ${lista[0]?.periodo_nombre ?? ""}`}
         acciones={
-          <>
-            <a href={api.urlExportarAula(grado)} className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 transition hover:bg-slate-50">
-              <Download className="h-4 w-4" /> Exportar
-            </a>
-            <Boton onClick={evaluar} deshabilitado={evaluando}>
-              {evaluando ? <Loader2 className="h-4 w-4 animate-spin" /> : <PlayCircle className="h-4 w-4" />}
-              {evaluando ? "Evaluando…" : "Evaluar aula"}
-            </Boton>
-          </>
+          gestiona ? (
+            <>
+              <BotonDescarga descargar={() => api.descargarAula(grado)}>Exportar</BotonDescarga>
+              <Boton onClick={evaluar} deshabilitado={evaluando}>
+                {evaluando ? <Loader2 className="h-4 w-4 animate-spin" /> : <PlayCircle className="h-4 w-4" />}
+                {evaluando ? "Evaluando…" : "Evaluar aula"}
+              </Boton>
+            </>
+          ) : undefined
         }
       />
       {resultado && (
@@ -128,14 +131,16 @@ function Aula({ grado }: { grado: string }) {
 }
 
 export default function Aulas({ grado }: { grado?: string }) {
+  const { usuario } = useSesion();
+  const verFichas = puede(usuario.rol, "fichas");
   const aulas = useDatos(api.aulas);
   if (grado) return <Aula grado={grado} />;
   if (aulas.cargando) return <Cargando />;
-  if (aulas.error || !aulas.datos) return <ErrorDeCarga mensaje={aulas.error ?? "Sin respuesta"} reintentar={aulas.recargar} />;
+  if (aulas.error || !aulas.datos) return <ErrorDeCarga mensaje={aulas.error ?? "Sin respuesta"} codigo={aulas.codigo} reintentar={aulas.recargar} />;
   const niveles = [...new Set(aulas.datos.map((a) => a.nivel_educativo))];
   return (
     <>
-      <Encabezado titulo="Aulas" detalle="Elija un aula para ver a sus estudiantes y evaluarla completa" />
+      <Encabezado titulo="Aulas" detalle={verFichas ? "Elija un aula para ver a sus estudiantes" + (puede(usuario.rol, "gestionarAula") ? " y evaluarla completa" : "") : "Resumen del riesgo por aula. Su rol no ve la lista de estudiantes."} />
       {niveles.map((nivel) => (
         <div key={nivel} className="mb-7">
           <h2 className="mb-3 text-xs font-semibold uppercase tracking-wider text-slate-400">{nivel}</h2>
@@ -143,7 +148,7 @@ export default function Aulas({ grado }: { grado?: string }) {
             {aulas.datos!
               .filter((a) => a.nivel_educativo === nivel)
               .map((a) => (
-                <button key={a.grado} onClick={() => ir(`/aulas/${encodeURIComponent(a.grado)}`)} className="rounded-2xl border border-slate-200 bg-white p-5 text-left shadow-[0_1px_2px_rgba(15,23,42,0.04)] transition hover:border-slate-300 hover:shadow-md">
+                <button key={a.grado} onClick={() => ir(`/aulas/${encodeURIComponent(a.grado)}`)} disabled={!verFichas} className={`rounded-2xl border border-slate-200 bg-white p-5 text-left shadow-[0_1px_2px_rgba(15,23,42,0.04)] transition ${verFichas ? "hover:border-slate-300 hover:shadow-md" : "cursor-default"}`}>
                   <div className="flex items-baseline justify-between">
                     <span className="text-base font-semibold text-slate-900">{a.grado}</span>
                     <span className="text-xs text-slate-500">{a.estudiantes} estudiantes</span>

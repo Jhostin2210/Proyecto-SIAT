@@ -1,9 +1,9 @@
 // Ficha del estudiante: nivel general, resultado por curso, informe con acciones, evolución y perfil (REQ-10 y REQ-12).
 import { useMemo, useState } from "react";
-import { ArrowDownRight, ArrowLeft, ArrowUpRight, FileDown, MessageCircle, X } from "lucide-react";
+import { ArrowDownRight, ArrowLeft, ArrowUpRight, MessageCircle, X } from "lucide-react";
 import { CartesianGrid, Legend, Line, LineChart, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { api, type Ficha as TFicha } from "../api";
-import { Aviso, Barra, Boton, Cargando, ErrorDeCarga, ESTILO, Insignia, ir, nota, pct, Tarjeta, TituloTarjeta, useDatos } from "../ui";
+import { Aviso, Barra, Boton, BotonDescarga, Cargando, ErrorDeCarga, ESTILO, Insignia, ir, nota, pct, Tarjeta, TituloTarjeta, useDatos } from "../ui";
 
 const COLORES = ["#2563eb", "#db2777", "#0d9488", "#d97706", "#7c3aed", "#475569", "#dc2626", "#65a30d"];
 const GRUPOS: [string, string][] = [
@@ -59,7 +59,7 @@ function Comunicado({ ficha, cerrar }: { ficha: TFicha; cerrar: () => void }) {
 }
 
 export default function Ficha({ codigo }: { codigo: string }) {
-  const { datos: f, cargando, error, recargar } = useDatos(() => api.ficha(codigo), [codigo]);
+  const { datos: f, cargando, error, codigo: codigoError, recargar } = useDatos(() => api.ficha(codigo), [codigo]);
   const [comunicado, setComunicado] = useState(false);
 
   const evolucion = useMemo(() => {
@@ -75,7 +75,7 @@ export default function Ficha({ codigo }: { codigo: string }) {
   }, [f]);
 
   if (cargando) return <Cargando texto="Cargando la ficha…" />;
-  if (error || !f) return <ErrorDeCarga mensaje={error ?? "Sin respuesta"} reintentar={recargar} />;
+  if (error || !f) return <ErrorDeCarga mensaje={error ?? "Sin respuesta"} codigo={codigoError} reintentar={recargar} />;
   const inf = f.informe;
   const e = ESTILO[inf.nivel];
   const esAlto = inf.nivel === "Riesgo alto";
@@ -107,9 +107,7 @@ export default function Ficha({ codigo }: { codigo: string }) {
             <p className="mt-3 max-w-2xl text-sm leading-6 text-slate-700">{inf.resumen}</p>
           </div>
           <div className="flex flex-col items-stretch gap-2">
-            <a href={api.urlReporte(f.codigo)} target="_blank" rel="noreferrer" className="inline-flex items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 transition hover:bg-slate-50">
-              <FileDown className="h-4 w-4" /> Exportar reporte PDF
-            </a>
+            <BotonDescarga descargar={() => api.descargarReporte(f.codigo)}>Exportar reporte PDF</BotonDescarga>
             <Boton variante="verde" deshabilitado={!esAlto} onClick={() => setComunicado(true)} titulo={esAlto ? undefined : "El comunicado al apoderado se usa solo en riesgo alto"}>
               <MessageCircle className="h-4 w-4" /> Avisar al apoderado
             </Boton>
